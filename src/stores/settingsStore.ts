@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/api'
-import type { AppSettings, BackupInfo, SettingsPatch, ThemeName } from '@/types/settings'
+import type { AppSettings, SettingsPatch, ThemeName } from '@/types/settings'
 
 const DEFAULT_SETTINGS: AppSettings = {
   alwaysOnTop: true,
@@ -19,8 +19,7 @@ export const useSettingsStore = defineStore('settings', {
   state: () => ({
     settings: { ...DEFAULT_SETTINGS } as AppSettings,
     loaded: false,
-    dbPath: '',
-    backups: [] as BackupInfo[],
+    dataDir: '',
   }),
   getters: {
     theme: (s): ThemeName => s.settings.theme,
@@ -59,16 +58,19 @@ export const useSettingsStore = defineStore('settings', {
     },
     /**
      * 主题与透明度通过 CSS 变量作用到整个文档。
-     * 透明度只作用于窗口/卡片背景，文字颜色保持不透明以保证可读性。
+     * 透明度统一作用于窗口与所有卡片的背景/边框/阴影层：
+     * 0% 时整个框完全透明，可直接看到屏幕下层内容，文字保持不透明以保证可读。
      */
     applyToDocument() {
       if (typeof document === 'undefined') return
       const root = document.documentElement
       root.dataset.theme = this.settings.theme
       root.dataset.locked = this.settings.locked ? 'true' : 'false'
-      const alpha = Math.min(1, Math.max(0.2, this.settings.opacity))
-      root.style.setProperty('--window-opacity-pct', `${Math.round(alpha * 100)}%`)
-      root.style.setProperty('--card-opacity-pct', `${Math.min(100, Math.round(alpha * 100) + 8)}%`)
+      const alpha = Math.min(1, Math.max(0, this.settings.opacity))
+      const pct = `${Math.round(alpha * 100)}%`
+      root.style.setProperty('--window-opacity', String(alpha))
+      root.style.setProperty('--window-opacity-pct', pct)
+      root.style.setProperty('--card-opacity-pct', pct)
     },
     async update(patch: SettingsPatch) {
       const s = await api.saveAppSettings(patch)
@@ -94,20 +96,8 @@ export const useSettingsStore = defineStore('settings', {
       this.applySettings(s)
       return s
     },
-    async loadBackups() {
-      this.dbPath = await api.getDatabasePath()
-      this.backups = await api.listBackups()
-    },
-    async backup() {
-      const info = await api.backupDatabase()
-      await this.loadBackups()
-      return info
-    },
-    async restore(path: string) {
-      const s = await api.restoreDatabase(path)
-      this.applySettings(s)
-      await this.loadBackups()
-      return s
+    async loadDataDir() {
+      this.dataDir = await api.getDataDir()
     },
   },
 })

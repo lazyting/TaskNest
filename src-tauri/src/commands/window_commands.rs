@@ -37,7 +37,7 @@ pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
         let _ = window.set_focus();
     } else {
         let mut builder = WebviewWindowBuilder::new(app, WIDGET_LABEL, WebviewUrl::App("index.html".into()))
-            .title("TodoDesktop 桌面组件")
+            .title("待办清单 · 桌面组件")
             .inner_size(settings.window_width, settings.window_height)
             .min_inner_size(WIDGET_MIN_WIDTH, WIDGET_MIN_HEIGHT)
             .decorations(false)
@@ -45,6 +45,11 @@ pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
             .always_on_top(settings.always_on_top)
             .skip_taskbar(true)
             .resizable(true);
+        // Windows 透明窗口：使用 WS_EX_NOREDIRECTIONBITMAP 避免白色底与白屏闪烁
+        #[cfg(windows)]
+        {
+            builder = builder.no_redirection_bitmap(true);
+        }
         if let (Some(x), Some(y)) = (settings.window_x, settings.window_y) {
             if x.is_finite() && y.is_finite() {
                 builder = builder.position(x, y);
@@ -77,7 +82,7 @@ pub fn open_main_internal(app: &AppHandle) -> AppResult<()> {
         let _ = window.set_focus();
     } else {
         let window = WebviewWindowBuilder::new(app, MAIN_LABEL, WebviewUrl::App("index.html".into()))
-            .title("TodoDesktop")
+            .title("待办清单")
             .inner_size(1080.0, 760.0)
             .min_inner_size(880.0, 600.0)
             .center()
@@ -198,15 +203,15 @@ pub async fn set_window_position(
     Ok(())
 }
 
-/// 设置透明度（20% ~ 100%）：校验并持久化，前端通过 CSS 变量作用于背景
+/// 设置透明度（0% ~ 100%）：校验并持久化，前端通过 CSS 变量作用于整个悬浮组件的背景层
 #[tauri::command]
 pub async fn set_window_opacity(
     app: AppHandle,
     state: State<'_, AppState>,
     opacity: f64,
 ) -> AppResult<AppSettings> {
-    if !opacity.is_finite() || !(0.2..=1.0).contains(&opacity) {
-        return Err(AppError::Validation("透明度需在 20% 到 100% 之间".into()));
+    if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+        return Err(AppError::Validation("透明度需在 0% 到 100% 之间".into()));
     }
     let settings = {
         let conn = state.conn()?;

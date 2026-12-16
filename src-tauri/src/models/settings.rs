@@ -4,7 +4,7 @@ pub const DEFAULT_THEME: &str = "light";
 pub const DEFAULT_OPACITY: f64 = 0.92;
 pub const DEFAULT_WINDOW_WIDTH: f64 = 320.0;
 pub const DEFAULT_WINDOW_HEIGHT: f64 = 500.0;
-pub const MIN_OPACITY: f64 = 0.2;
+pub const MIN_OPACITY: f64 = 0.0;
 pub const MAX_OPACITY: f64 = 1.0;
 pub const VALID_THEMES: [&str; 4] = ["light", "dark", "mint", "warm"];
 
@@ -13,7 +13,7 @@ pub const VALID_THEMES: [&str; 4] = ["light", "dark", "mint", "warm"];
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub always_on_top: bool,
-    /// 悬浮组件透明度：0.2 ~ 1.0
+    /// 悬浮组件透明度：0.0（背景完全透明，仅保留文字）~ 1.0
     pub opacity: f64,
     /// 悬浮组件宽度（逻辑像素）
     pub window_width: f64,
@@ -59,15 +59,4 @@ pub struct SettingsPatch {
     pub locked: Option<bool>,
     pub widget_enabled: Option<bool>,
     pub autostart: Option<bool>,
-}
-
-/// 数据库备份文件信息
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupInfo {
-    pub path: String,
-    pub file_name: String,
-    pub size_bytes: u64,
-    /// 备份创建时间（ISO 8601 UTC）
-    pub created_at: String,
 }

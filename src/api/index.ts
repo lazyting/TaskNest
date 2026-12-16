@@ -13,7 +13,7 @@ import type {
   UpdateRepeatRuleInput,
   UpdateTaskInput,
 } from '@/types/task'
-import type { AppSettings, BackupInfo, SettingsPatch } from '@/types/settings'
+import type { AppSettings, SettingsPatch } from '@/types/settings'
 
 /**
  * 统一的 Tauri Commands 封装。
@@ -48,10 +48,7 @@ export const api = {
   // ---------- 设置与数据管理 ----------
   getAppSettings: () => invoke<AppSettings>('get_app_settings'),
   saveAppSettings: (patch: SettingsPatch) => invoke<AppSettings>('save_app_settings', { patch }),
-  backupDatabase: () => invoke<BackupInfo>('backup_database'),
-  restoreDatabase: (backupPath: string) => invoke<AppSettings>('restore_database', { backupPath }),
-  getDatabasePath: () => invoke<string>('get_database_path'),
-  listBackups: () => invoke<BackupInfo[]>('list_backups'),
+  getDataDir: () => invoke<string>('get_data_dir'),
   exitApp: () => invoke<void>('exit_app'),
 
   // ---------- 窗口控制 ----------

@@ -138,9 +138,10 @@ async function submitAdd() {
   overflow: hidden;
   border-radius: 16px;
   color: var(--text);
+  /* 透明度作用于整个框的背景层：0% 时背景/边框/阴影全部透明，仅保留文字 */
   background: color-mix(in srgb, var(--bg) var(--window-opacity-pct), transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
-  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.22);
+  border: 1px solid color-mix(in srgb, var(--border) var(--window-opacity-pct), transparent);
+  box-shadow: 0 10px 36px color-mix(in srgb, rgba(0, 0, 0, 0.22) var(--window-opacity-pct), transparent);
 }
 
 .widget-progress {
@@ -160,8 +161,8 @@ async function submitAdd() {
 .widget-overdue {
   padding: 4px;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--danger-soft) 65%, transparent);
-  border: 1px solid color-mix(in srgb, var(--danger) 22%, transparent);
+  background: color-mix(in srgb, var(--danger-soft) var(--window-opacity-pct), transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) calc(22% * var(--window-opacity)), transparent);
 }
 .overdue-toggle {
   display: flex;
@@ -189,7 +190,7 @@ async function submitAdd() {
 
 .widget-footer {
   padding: 10px 12px 12px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border) var(--window-opacity-pct), transparent);
   background: color-mix(in srgb, var(--bg-card) var(--card-opacity-pct), transparent);
 }
 
@@ -201,7 +202,7 @@ async function submitAdd() {
   width: 100%;
   height: 36px;
   border-radius: var(--radius-sm);
-  border: 1px dashed var(--border-strong);
+  border: 1px dashed color-mix(in srgb, var(--border-strong) var(--window-opacity-pct), transparent);
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 600;
@@ -228,7 +229,7 @@ async function submitAdd() {
   padding: 0 10px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--accent);
-  background: var(--bg-card);
+  background: color-mix(in srgb, var(--bg-card) var(--card-opacity-pct), transparent);
   color: var(--text);
   outline: none;
   font-size: 13px;

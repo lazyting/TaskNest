@@ -24,7 +24,6 @@ use crate::error::{AppError, AppResult};
 pub struct AppState {
     pub db: Mutex<Connection>,
     pub db_path: PathBuf,
-    pub backups_dir: PathBuf,
 }
 
 impl AppState {
@@ -61,7 +60,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     )?;
 
     let mut builder = TrayIconBuilder::with_id("todo-desktop-tray")
-        .tooltip("TodoDesktop")
+        .tooltip("待办清单")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -142,14 +141,12 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
 
-            // 1. 初始化数据库（%APPDATA%/TodoDesktop/todo.db 或 ~/Library/Application Support/TodoDesktop/todo.db）
-            let conn = database::connection::init(&handle)?;
-            let db_path = database::connection::db_path(&handle)?;
-            let backups_dir = database::connection::backups_dir(&handle)?;
+            // 1. 初始化数据库：数据保存在程序所在目录（即安装目录，安装时由用户选择）的 todo.db 中
+            let conn = database::connection::init()?;
+            let db_path = database::connection::db_path()?;
             app.manage(AppState {
                 db: Mutex::new(conn),
                 db_path,
-                backups_dir,
             });
 
             // 2. 启动时补齐周期任务执行记录（电脑关闭期间漏掉的日期会在这里补上）
@@ -214,10 +211,7 @@ pub fn run() {
             // 设置与数据管理
             get_app_settings,
             save_app_settings,
-            backup_database,
-            restore_database,
-            get_database_path,
-            list_backups,
+            get_data_dir,
             exit_app,
             // 桌面窗口控制
             open_widget,

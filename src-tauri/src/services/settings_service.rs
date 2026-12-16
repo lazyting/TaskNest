@@ -1,20 +1,12 @@
-use std::cmp::Ordering;
-use std::fs;
-use std::path::PathBuf;
-use std::time::Duration;
-
-use chrono::{DateTime, Local, SecondsFormat, Utc};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use tauri::AppHandle;
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::database::migrations;
 use crate::error::{AppError, AppResult};
 use crate::models::settings::{
-    AppSettings, BackupInfo, SettingsPatch, DEFAULT_OPACITY, DEFAULT_THEME, DEFAULT_WINDOW_HEIGHT,
+    AppSettings, SettingsPatch, DEFAULT_OPACITY, DEFAULT_THEME, DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH, MAX_OPACITY, MIN_OPACITY, VALID_THEMES,
 };
-use crate::services::overdue_service;
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -121,7 +113,7 @@ pub fn apply_patch(state: &AppState, app: &AppHandle, patch: SettingsPatch) -> A
     }
     if let Some(opacity) = patch.opacity {
         if !opacity.is_finite() || !(MIN_OPACITY..=MAX_OPACITY).contains(&opacity) {
-            return Err(AppError::Validation("透明度需在 20% 到 100% 之间".into()));
+            return Err(AppError::Validation("透明度需在 0% 到 100% 之间".into()));
         }
     }
     if let Some(width) = patch.window_width {
@@ -184,124 +176,4 @@ pub fn apply_patch(state: &AppState, app: &AppHandle, patch: SettingsPatch) -> A
     }
 
     load_settings(&conn)
-}
-
-// ---------------------------------------------------------------------------
-// 数据库备份与恢复
-// ---------------------------------------------------------------------------
-
-/// 手动备份数据库：在 backups 目录生成 `todo-backup-YYYYMMDD-HHMMSS.db`
-pub fn create_backup(state: &AppState) -> AppResult<BackupInfo> {
-    let conn = state.conn()?;
-    let dir = &state.backups_dir;
-    fs::create_dir_all(dir)?;
-
-    let now_local = Local::now();
-    let mut file_name = format!("todo-backup-{}.db", now_local.format("%Y%m%d-%H%M%S"));
-    let mut path: PathBuf = dir.join(&file_name);
-    if path.exists() {
-        file_name = format!(
-            "todo-backup-{}-{:03}.db",
-            now_local.format("%Y%m%d-%H%M%S"),
-            now_local.timestamp_subsec_millis()
-        );
-        path = dir.join(&file_name);
-    }
-    if path.exists() {
-        return Err(AppError::Validation("同一时刻的备份文件已存在，请稍后重试".into()));
-    }
-
-    // VACUUM INTO 会生成一份一致且紧凑的数据库副本（包含 WAL 中尚未合并的数据）
-    let path_str = path.to_string_lossy().to_string();
-    conn.execute("VACUUM INTO ?1", rusqlite::params![path_str])?;
-
-    let size_bytes = fs::metadata(&path)?.len();
-    Ok(BackupInfo {
-        path: path_str,
-        file_name,
-        size_bytes,
-        created_at: overdue_service::now_utc_iso(),
-    })
-}
-
-/// 列出 backups 目录中的备份文件（按文件名倒序，即最新在前）
-pub fn list_backups(state: &AppState) -> AppResult<Vec<BackupInfo>> {
-    let dir = &state.backups_dir;
-    if !dir.exists() {
-        return Ok(Vec::new());
-    }
-
-    let mut list = Vec::new();
-    for entry in fs::read_dir(dir)? {
-        let Ok(entry) = entry else { continue };
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("db") {
-            continue;
-        }
-        let Ok(meta) = entry.metadata() else { continue };
-        if !meta.is_file() {
-            continue;
-        }
-        let created: DateTime<Utc> = meta
-            .modified()
-            .map(DateTime::<Utc>::from)
-            .unwrap_or_else(|_| DateTime::<Utc>::from(std::time::SystemTime::UNIX_EPOCH));
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default()
-            .to_string();
-        list.push(BackupInfo {
-            path: path.to_string_lossy().to_string(),
-            file_name,
-            size_bytes: meta.len(),
-            created_at: created.to_rfc3339_opts(SecondsFormat::Secs, true),
-        });
-    }
-
-    list.sort_by(|a, b| match b.file_name.cmp(&a.file_name) {
-        Ordering::Equal => b.created_at.cmp(&a.created_at),
-        other => other,
-    });
-    Ok(list)
-}
-
-/// 从备份文件恢复数据库（覆盖当前全部数据）
-pub fn restore_from_backup(state: &AppState, backup_path: &str) -> AppResult<AppSettings> {
-    let path = PathBuf::from(backup_path);
-    if !path.is_file() {
-        return Err(AppError::Validation("备份文件不存在".into()));
-    }
-
-    let mut guard = state.conn()?;
-    ensure_unlocked(&guard)?;
-
-    let source = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-
-    // 校验备份文件确实是 TodoDesktop 的数据库
-    {
-        let count: i64 = source.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('tasks', 'task_occurrences', 'app_settings')",
-            [],
-            |row| row.get(0),
-        )?;
-        if count < 3 {
-            return Err(AppError::Validation(
-                "所选文件不是有效的 TodoDesktop 备份".into(),
-            ));
-        }
-    }
-
-    // 使用 SQLite Online Backup API 把备份内容复制到当前连接，无需关闭应用
-    {
-        let dst: &mut Connection = &mut guard;
-        let backup = rusqlite::backup::Backup::new(&source, dst)?;
-        backup.run_to_completion(100, Duration::from_millis(10), None)?;
-    }
-    drop(source);
-
-    // 恢复后重新开启外键约束并执行迁移（兼容旧版本备份），再读取恢复后的设置
-    guard.execute_batch("PRAGMA foreign_keys = ON;")?;
-    migrations::run(&guard)?;
-    load_settings(&guard)
 }

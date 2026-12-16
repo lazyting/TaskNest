@@ -1,7 +1,7 @@
 [package]
 name = "tododesktop"
 version = "0.1.0"
-description = "TodoDesktop - 轻量级、跨平台、本地运行的个人待办与周期任务管理工具"
+description = "待办清单 - 轻量级、跨平台、本地运行的个人待办与周期任务管理工具"
 authors = ["TaskNest"]
 edition = "2021"
 
@@ -19,7 +19,7 @@ tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 

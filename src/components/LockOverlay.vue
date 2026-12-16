@@ -22,13 +22,15 @@ async function unlock() {
 
 <template>
   <Transition name="lock-fade">
+    <!-- 透明遮罩：内容清晰可见，仅拦截业务操作，只保留解锁入口 -->
     <div v-if="settings.locked" class="lock-overlay" role="dialog" aria-label="已锁定" aria-modal="true">
-      <div class="lock-card">
-        <div class="lock-icon"><AppIcon name="lock" :size="26" /></div>
-        <div class="lock-title">已锁定</div>
-        <div class="lock-desc">防误触模式中，任务操作已暂停</div>
-        <button class="btn btn-primary" :disabled="busy" @click="unlock">
-          <AppIcon name="unlock" :size="16" />
+      <div class="lock-pill">
+        <span class="lock-state">
+          <AppIcon name="lock" :size="14" />
+          已锁定 · 仅可解锁
+        </span>
+        <button class="btn btn-primary btn-sm" type="button" :disabled="busy" @click="unlock">
+          <AppIcon name="unlock" :size="14" />
           解锁
         </button>
       </div>

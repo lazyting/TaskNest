@@ -192,8 +192,8 @@ async function cancelTask() {
   gap: 8px;
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--bg-card) var(--card-opacity-pct), transparent);
-  border-color: color-mix(in srgb, var(--border) 70%, transparent);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  border-color: color-mix(in srgb, var(--border) var(--window-opacity-pct), transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, rgba(0, 0, 0, 0.04) var(--window-opacity-pct), transparent);
   margin-bottom: 6px;
 }
 .task-item.compact:hover {

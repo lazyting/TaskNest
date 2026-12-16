@@ -87,6 +87,9 @@ async function hideWidget() {
 
 <style scoped>
 .widget-header {
+  position: relative;
+  /* 高于锁定遮罩(150)：锁定后仍可拖动窗口、切换置顶/解锁/打开主窗口/隐藏 */
+  z-index: 160;
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -56,7 +56,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: 'TodoDesktop ${{ github.ref_name }}'
+          releaseName: '待办清单 ${{ github.ref_name }}'
           releaseBody: 'Windows (.msi / .exe) 与 macOS (.dmg) 安装包。'
           releaseDraft: true
           prerelease: false

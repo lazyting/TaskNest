@@ -1,6 +1,6 @@
-# TaskNest · TodoDesktop
+# TaskNest · 待办清单
 
-轻量级、跨平台（Windows / macOS）、本地运行的个人待办与周期任务管理工具。
+轻量级、跨平台（Windows / macOS）、本地运行的个人待办与周期任务管理工具（设计文档中的暂定名 TodoDesktop，现中文名为 **待办清单**）。
 无服务器、无网络依赖、无账号体系，所有数据保存在本地 SQLite 中。
 
 - **桌面悬浮小组件**：今日日期、完成进度、今日清单、快速完成、快速新增，支持置顶 / 透明度 / 锁定。
@@ -9,7 +9,10 @@
 - **周期任务**：每天 / 每周 / 每月 / 每年重复，每一次执行生成独立记录；支持暂停、恢复、修改未来规则；漏掉的日期在下次启动或查询时自动补齐。
 - **完成时间与延期**：记录实际完成时间，由 Rust 后端统一判断提前 / 按时 / 延期完成、逾期待办并计算时长。
 - **主题**：Light / Dark / Mint / Warm 四套预设主题，两个窗口实时同步。
-- **数据管理**：SQLite 单文件存储，支持手动备份与从备份恢复；开机启动开关；系统托盘。
+- **透明度**：悬浮组件 0%～100% 可调，0% 时整个框背景完全透明，可直接看到屏幕下层内容（仅保留文字）。
+- **锁定**：透明遮罩层，内容清晰可见但禁止编辑，悬浮组件仍可拖动。
+- **数据位置**：数据保存在安装目录中，安装时可在安装程序中选择安装目录；不提供固定的默认数据目录，暂不提供备份功能。
+- **系统能力**：系统托盘、开机启动开关。
 
 > 设计文档见 [`docs/TodoDesktop-PRD-技术实施方案-V1.0.md`](docs/TodoDesktop-PRD-技术实施方案-V1.0.md)。
 
@@ -21,10 +24,10 @@
 | 后端     | Rust + rusqlite（bundled SQLite）      |
 | 前端     | Vue 3 + TypeScript + Vite + Pinia      |
 | 样式     | CSS Variables（四套主题）              |
-| 数据存储 | 本地 SQLite（`todo.db`）               |
+| 数据存储 | 本地 SQLite（`todo.db`，位于安装目录） |
 | 系统能力 | 系统托盘、开机启动（tauri-plugin-autostart） |
 
-核心业务逻辑（创建/修改待办、周期规则、补齐记录、完成与取消、延期计算、锁定校验、备份恢复）全部位于 Rust 后端；Vue 只负责界面与交互，不重复实现周期规则。
+核心业务逻辑（创建/修改待办、周期规则、补齐记录、完成与取消、延期计算、锁定校验）全部位于 Rust 后端；Vue 只负责界面与交互，不重复实现周期规则。
 
 ## 目录结构
 
@@ -47,7 +50,7 @@
 │   │   ├── RepeatTaskCard.vue          周期任务卡片（含统计）
 │   │   ├── ProgressBar.vue             今日进度条
 │   │   ├── WindowToolbar.vue           悬浮组件顶部工具栏（拖动区）
-│   │   ├── LockOverlay.vue             锁定遮罩与解锁按钮
+│   │   ├── LockOverlay.vue             锁定遮罩与解锁入口
 │   │   └── ConfirmDialog.vue / ToastHost.vue / AppIcon.vue
 │   ├── views/
 │   │   ├── TodayView.vue / AllTasksView.vue / RepeatTasksView.vue
@@ -57,7 +60,7 @@
 │   ├── types/task.ts settings.ts
 │   └── utils/format.ts overdue.ts repeat.ts toast.ts
 └── src-tauri/
-    ├── Cargo.toml / build.rs / tauri.conf.json
+    ├── Cargo.toml / Cargo.lock / build.rs / tauri.conf.json
     ├── capabilities/default.json       窗口与插件权限
     ├── icons/                          应用图标（由 `pnpm tauri icon` 生成）
     ├── migrations/001_init.sql         初始数据库结构
@@ -75,7 +78,7 @@
 - Node.js LTS（开发时使用 v26 验证，其他 LTS 版本均可）
 - pnpm（推荐；仓库包含 `pnpm-lock.yaml`）
 - Rust stable
-- Tauri 2 系统依赖：Windows 需要 WebView2 与 MSVC 构建工具；macOS 需要 Xcode Command Line Tools
+- Tauri 2 系统依赖：Windows 需要 WebView2 与 C 编译器（MSVC 构建工具，或 windows-gnu 工具链 + MinGW-w64）；macOS 需要 Xcode Command Line Tools
 
 ```bash
 node -v
@@ -97,20 +100,17 @@ pnpm tauri build      # 打包安装程序
 产物位置：`src-tauri/target/release/bundle/`（Windows 生成 `.msi` / `.exe`，macOS 生成 `.dmg`）。
 `.github/workflows/release.yml` 提供基于 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发）。
 
-## 数据存储
+## 安装与数据位置
 
-| 平台    | 路径                                                       |
-| ------- | ---------------------------------------------------------- |
-| Windows | `%APPDATA%/TodoDesktop/todo.db` 与 `backups/`              |
-| macOS   | `~/Library/Application Support/TodoDesktop/todo.db` 与 `backups/` |
-
-路径通过 Tauri 系统目录 API 获取（`app.path().data_dir()`），不在代码中写死。设置统一保存在 SQLite 的 `app_settings` 表。
+- 不提供固定的默认数据目录。数据目录 = **程序所在目录**，即安装时在安装程序中选定的安装目录。
+- Windows 安装包（NSIS，`installMode: currentUser` 与 MSI）在安装过程中提供安装目录选择项，可修改为任意用户可写目录；安装后 `todo.db` 及全部数据都保存在该目录中。
+- 开发模式下程序位于 `src-tauri/target/debug/`，数据文件为 `src-tauri/target/debug/todo.db`。
+- 设置页「数据位置」展示当前数据目录的实际路径；开机启动、窗口位置等设置也保存在同一数据库的 `app_settings` 表中。
+- 暂不提供数据库备份与恢复功能（已从界面、命令与依赖中移除）。
 
 ### 数据表
 
-PRD 建议的 4 张表均已实现：
-
-- `tasks`：任务主表（普通任务与周期任务模板）。在建议字段之外补充了 `plan_time`、`due_at`（普通待办的"计划时间"与"具体截止时间"）、`last_generated_date`（增量补齐游标）与 `paused_at`（暂停时间）。
+- `tasks`：任务主表（普通任务与周期任务模板）。在 PRD 建议字段之外补充了 `plan_time`、`due_at`（普通待办的"计划时间"与"具体截止时间"）、`last_generated_date`（增量补齐游标）与 `paused_at`（暂停时间）。
 - `task_occurrences`：执行记录表，唯一索引 `idx_task_occurrence_unique(task_id, plan_date)` 防止重复生成；外键 `ON DELETE CASCADE`。
 - `app_settings`：`always_on_top`、`opacity`、`window_width`、`window_height`、`window_x`、`window_y`、`theme`、`locked`、`widget_enabled`、`autostart`。
 - `schema_version`：数据库结构版本，用于程序升级时自动迁移（见 `database/migrations.rs`）。
@@ -160,12 +160,17 @@ PRD 建议的 4 张表均已实现：
 
 ### 锁定
 
-- 锁定状态保存在后端 `app_settings.locked` 中并广播到两个窗口；界面显示全屏遮罩（仅保留解锁按钮），同时后端所有写命令都会返回"应用已锁定"。
+- 锁定状态保存在后端 `app_settings.locked` 中并广播到两个窗口；同时后端所有写命令都会返回"应用已锁定"。
+- 锁定界面为**透明遮罩层**：内容清晰可见、不做模糊处理，但遮罩拦截全部业务交互（新增/编辑/删除/完成/取消/切换视图/修改设置均不可用），只保留底部「解锁」入口。
+- 悬浮组件的顶部工具栏位于遮罩之上：锁定时仍可拖动窗口移动位置，也可以切换置顶、解锁、打开主窗口或隐藏到托盘。
 - 锁定仅用于防误触，不属于安全保护。
 
 ### 透明度
 
-- 范围 20%～100%，通过 CSS 变量（`--window-opacity-pct` / `--card-opacity-pct`）作用于悬浮组件的窗口与卡片背景，文字保持不透明。该方案在 Windows（WebView2）与 macOS（WKWebView）上表现一致。
+- 悬浮组件透明度支持 **0%～100%**，通过 CSS 变量（`--window-opacity` / `--window-opacity-pct`）统一作用于整个框的背景、边框、阴影以及卡片/底栏等所有背景层：
+  - 0%：整个悬浮框背景完全透明，可直接看到屏幕下层窗口与桌面内容，仅保留文字（文字始终不透明以保证可读）。
+  - 100%：完全不透明。
+- Windows 上悬浮组件窗口启用 `transparent(true)` + `no_redirection_bitmap(true)`（WS_EX_NOREDIRECTIONBITMAP），确保 WebView2 不绘制白色底。
 
 ## Tauri Commands
 
@@ -175,8 +180,10 @@ PRD 建议的 4 张表均已实现：
 | -------- | ---- |
 | 待办管理 | `create_task` `update_task` `delete_task` `get_task` `get_tasks` `get_today_tasks` `complete_occurrence` `undo_occurrence` `cancel_occurrence` `get_task_history` `get_calendar_summary` `get_occurrences_by_date` |
 | 周期任务 | `create_repeat_task` `update_repeat_rule` `pause_repeat_task` `resume_repeat_task` `generate_occurrences` `get_repeat_statistics` |
-| 设置与数据 | `get_app_settings` `save_app_settings` `backup_database` `restore_database` `get_database_path` `list_backups` `exit_app` |
+| 设置与数据 | `get_app_settings` `save_app_settings` `get_data_dir` `exit_app` |
 | 桌面控制 | `open_widget` `hide_widget` `open_main_window` `set_window_top` `set_window_size` `set_window_position` `set_window_opacity` `set_locked` |
+
+> 说明：涉及窗口创建/操作的命令均为 `async` 命令（在线程池执行），避免同步命令阻塞主线程导致 WebView2 停在 `about:blank`。
 
 窗口事件（`app.emit` 广播到两个窗口，前端监听后刷新）：
 
@@ -188,15 +195,10 @@ window:open-main  window:close-main
 
 ## 窗口与托盘
 
-- `main`：完整管理窗口（`tauri.conf.json` 中创建）。关闭按钮仅隐藏窗口并隐藏到托盘，不退出程序。
+- `main`：完整管理窗口。关闭按钮仅隐藏窗口并隐藏到托盘，不退出程序。
 - `widget`：桌面悬浮组件，运行时创建。无边框、透明、可拖动（顶部标题区域）、可缩放、可置顶、不占任务栏；位置与尺寸在拖动/缩放结束后防抖保存到 `app_settings`，下次创建时恢复。
 - 系统托盘菜单：打开主窗口 / 显示桌面组件 / 隐藏桌面组件 / 锁定·解锁 / 退出程序；左键单击托盘图标打开主窗口。
 - 开机启动开关通过 `tauri-plugin-autostart` 调用系统启动项（Windows 启动项 / macOS 登录启动项）。
-
-## 备份与恢复
-
-- 备份：`VACUUM INTO` 在 `backups/` 目录生成 `todo-backup-YYYYMMDD-HHMMSS.db`（一致性副本，包含 WAL 数据）。
-- 恢复：校验备份文件包含 `tasks` / `task_occurrences` / `app_settings` 三张表后，使用 SQLite Online Backup API 复制回当前连接，随后重新开启外键约束并执行迁移，无需重启应用。恢复需处于未锁定状态。
 
 ## 验收测试对照（PRD 19）
 
@@ -210,16 +212,16 @@ window:open-main  window:close-main
 | T09 | 每月 31 日短月份 | `rule_matches` → `min(day, days_in_month)` |
 | T10 | 每年 2 月 29 日非闰年 | `rule_matches` → `min(day, days_in_month)` |
 | T11 | 双窗口数据一致 | 单进程共享 `AppState` 数据库 + `task:*` 事件广播刷新 |
-| T12 | 锁定后不能修改 | 遮罩 + 后端 `ensure_unlocked` |
+| T12 | 锁定后不能修改 | 透明遮罩 + 后端 `ensure_unlocked` |
 | T13 | 切换主题两窗口同步 | `settings:changed` / `theme:changed` 广播 + CSS Variables |
 | T14 | 关闭主窗口悬浮组件正常运行 | `CloseRequested` 仅隐藏主窗口 |
-| T15 | 重启数据不丢失 | SQLite 文件 + `app_settings` |
-| T16 | 备份恢复 | `backup_database` / `restore_database` |
+| T15 | 重启数据不丢失 | SQLite 文件（安装目录）+ `app_settings` |
+| T16 | 备份恢复 | 暂不提供（已从界面、命令与依赖中移除） |
 
 ## 当前验证状态
 
 - ✅ `pnpm typecheck`（vue-tsc）与 `pnpm build` 已通过。
-- ✅ Rust 后端已在 Windows 上完成编译，并通过 `pnpm tauri dev` 成功启动：主窗口正常渲染，数据库 `%APPDATA%/TodoDesktop/todo.db` 自动创建。
-- 说明：本次验证使用 `stable-x86_64-pc-windows-gnu` 工具链 + MinGW-w64（WinLibs）链接；`Cargo.toml` 中 `crate-type` 取 `["staticlib", "rlib"]`（不含 `cdylib`），以避免 GNU ld 的 "export ordinal too large" 问题，MSVC 工具链同样适用。
-- 跨平台窗口透明、置顶、托盘、开机启动等行为需在 Windows 与 macOS 上分别实测。
+- ✅ Rust 后端已在 Windows 上编译，并通过 `pnpm tauri dev` 启动；通过 WebView2 远程调试做了运行期验证：运行中创建悬浮组件窗口、创建/完成/删除任务、双窗口事件同步、锁定拦截与透明遮罩（内容可见、仅遮罩拦截内容区点击、顶部工具栏仍可拖动）、0% 透明度完全透明、主题同步、数据目录获取、已移除备份命令。
+- 说明：本机验证使用 `stable-x86_64-pc-windows-gnu` 工具链 + MinGW-w64（WinLibs）链接；`Cargo.toml` 中 `crate-type` 为 `["staticlib", "rlib"]`（不含 `cdylib`），MSVC 工具链同样适用。
+- 安装程序（含安装目录选择页）需通过 `pnpm tauri build` 在 Windows/macOS 上打包后实测；跨平台窗口透明、置顶、托盘、开机启动等行为需在 Windows 与 macOS 上分别实测。
 - macOS 正式分发需要 Apple Developer 签名与公证，Windows 正式发布建议代码签名。

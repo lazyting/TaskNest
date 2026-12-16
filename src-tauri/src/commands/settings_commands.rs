@@ -2,7 +2,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::error::AppResult;
-use crate::models::settings::{AppSettings, BackupInfo, SettingsPatch};
+use crate::models::settings::{AppSettings, SettingsPatch};
 use crate::services::settings_service;
 use crate::AppState;
 
@@ -42,39 +42,14 @@ pub async fn save_app_settings(
     Ok(settings)
 }
 
-/// 手动备份数据库
+/// 获取数据目录（程序所在目录 = 安装时用户选择的安装目录，todo.db 保存在其中）
 #[tauri::command]
-pub async fn backup_database(state: State<'_, AppState>) -> AppResult<BackupInfo> {
-    settings_service::create_backup(&state)
-}
-
-/// 从备份文件恢复数据库（覆盖当前全部任务、记录与设置）
-#[tauri::command]
-pub async fn restore_database(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    backup_path: String,
-) -> AppResult<AppSettings> {
-    let mut settings = settings_service::restore_from_backup(&state, &backup_path)?;
-    if let Ok(enabled) = app.autolaunch().is_enabled() {
-        settings.autostart = enabled;
-    }
-    emit_settings_events(&app, &settings);
-    // 通知两个窗口重新加载任务数据
-    let _ = app.emit("task:updated", serde_json::json!({ "restored": true }));
-    Ok(settings)
-}
-
-/// 备份文件列表
-#[tauri::command]
-pub fn list_backups(state: State<'_, AppState>) -> AppResult<Vec<BackupInfo>> {
-    settings_service::list_backups(&state)
-}
-
-/// 获取当前数据库文件路径
-#[tauri::command]
-pub fn get_database_path(state: State<'_, AppState>) -> String {
-    state.db_path.to_string_lossy().to_string()
+pub fn get_data_dir(state: State<'_, AppState>) -> String {
+    state
+        .db_path
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 /// 退出程序（关闭主窗口只是隐藏到托盘，这里才是真正退出）

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import type { BackupInfo, ThemeName } from '@/types/settings'
+import type { ThemeName } from '@/types/settings'
 import { THEME_OPTIONS } from '@/types/settings'
 import { api } from '@/api'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { formatBytes, formatDateTime, formatPercent } from '@/utils/format'
+import { formatPercent } from '@/utils/format'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -13,9 +13,6 @@ const settings = useSettingsStore()
 
 const opacityLocal = ref(settings.opacity)
 const busyWidget = ref(false)
-const busyBackup = ref(false)
-const busyRestore = ref(false)
-const restoreTarget = ref<BackupInfo | null>(null)
 const exitConfirm = ref(false)
 let opacityTimer: number | undefined
 
@@ -29,9 +26,9 @@ watch(
 onMounted(async () => {
   opacityLocal.value = settings.opacity
   try {
-    await settings.loadBackups()
+    await settings.loadDataDir()
   } catch (e) {
-    toastError(e, '加载数据管理信息失败')
+    toastError(e, '加载数据位置失败')
   }
 })
 
@@ -90,34 +87,6 @@ function onOpacityInput(e: Event) {
   }, 200)
 }
 
-async function doBackup() {
-  if (busyBackup.value) return
-  busyBackup.value = true
-  try {
-    const info = await settings.backup()
-    toast(`备份成功：${info.fileName}`, 'success')
-  } catch (e) {
-    toastError(e, '备份数据库失败')
-  } finally {
-    busyBackup.value = false
-  }
-}
-
-async function confirmRestore() {
-  const target = restoreTarget.value
-  if (!target || busyRestore.value) return
-  busyRestore.value = true
-  try {
-    await settings.restore(target.path)
-    toast('已从备份恢复数据', 'success')
-    restoreTarget.value = null
-  } catch (e) {
-    toastError(e, '恢复数据失败')
-  } finally {
-    busyRestore.value = false
-  }
-}
-
 async function confirmExit() {
   try {
     await api.exitApp()
@@ -130,7 +99,7 @@ async function confirmExit() {
 <template>
   <section class="view settings-view">
     <div class="view-toolbar">
-      <div class="view-subtitle">主题、桌面窗口、开机启动与本地数据管理</div>
+      <div class="view-subtitle">主题、桌面窗口、开机启动与数据位置</div>
     </div>
 
     <!-- 外观主题 -->
@@ -192,14 +161,16 @@ async function confirmExit() {
       <div class="setting-row column">
         <div class="setting-info full">
           <div class="setting-name">悬浮组件透明度</div>
-          <div class="setting-desc">20% ～ 100% 可调。仅作用于窗口背景与卡片背景，文字保持不透明以保证可读。</div>
+          <div class="setting-desc">
+            0% ～ 100% 可调。0% 时整个悬浮框的背景、边框与阴影完全透明，可直接看到屏幕下层内容，仅保留文字；文字始终保持不透明以保证可读。
+          </div>
         </div>
         <div class="opacity-control">
-          <span class="opacity-bound">20%</span>
+          <span class="opacity-bound">0%</span>
           <input
             class="slider"
             type="range"
-            min="20"
+            min="0"
             max="100"
             step="1"
             :value="Math.round(opacityLocal * 100)"
@@ -233,7 +204,7 @@ async function confirmExit() {
       <div class="setting-row">
         <div class="setting-info">
           <div class="setting-name">锁定状态</div>
-          <div class="setting-desc">锁定后禁止新增、编辑、删除、完成/取消任务及修改业务设置，仅保留解锁按钮，用于防止误触。</div>
+          <div class="setting-desc">锁定后显示透明遮罩：内容清晰可见但禁止新增、编辑、删除、完成/取消任务及修改业务设置，只保留解锁按钮；悬浮组件仍可拖动。</div>
         </div>
         <span class="tag" :class="settings.locked ? 'tone-warning' : 'tone-success'">
           {{ settings.locked ? '已锁定' : '未锁定' }}
@@ -253,7 +224,7 @@ async function confirmExit() {
       <div class="setting-row">
         <div class="setting-info">
           <div class="setting-name">开机启动</div>
-          <div class="setting-desc">登录系统后自动启动 TodoDesktop（Windows 使用启动项，macOS 使用登录启动项）。</div>
+          <div class="setting-desc">登录系统后自动启动待办清单（Windows 使用启动项，macOS 使用登录启动项）。</div>
         </div>
         <button
           class="switch"
@@ -279,53 +250,26 @@ async function confirmExit() {
       </div>
     </div>
 
-    <!-- 数据管理 -->
+    <!-- 数据位置 -->
     <div class="card">
-      <div class="section-title"><AppIcon name="backup" :size="15" />数据管理</div>
+      <div class="section-title"><AppIcon name="info" :size="15" />数据位置</div>
 
       <div class="setting-row">
         <div class="setting-info">
-          <div class="setting-name">数据库位置</div>
-          <div class="setting-desc">所有任务、执行记录与设置都保存在本地 SQLite 文件中，无网络依赖。</div>
-        </div>
-      </div>
-      <div class="db-path" title="数据库文件路径">{{ settings.dbPath || '加载中…' }}</div>
-
-      <div class="data-actions">
-        <button class="btn btn-primary btn-sm" type="button" :disabled="settings.locked || busyBackup" @click="doBackup">
-          <AppIcon name="backup" :size="14" />{{ busyBackup ? '备份中…' : '立即备份数据库' }}
-        </button>
-        <span class="data-tip">备份文件保存在数据库同级的 backups 目录中</span>
-      </div>
-
-      <div class="backup-list">
-        <div class="backup-head">
-          <span>备份文件</span>
-          <span class="count-pill">{{ settings.backups.length }}</span>
-        </div>
-        <div v-if="settings.backups.length === 0" class="backup-empty">暂无备份，点击上方「立即备份数据库」创建第一个备份。</div>
-        <div v-for="b in settings.backups" :key="b.path" class="backup-row">
-          <div class="backup-info">
-            <span class="backup-name"><AppIcon name="backup" :size="13" />{{ b.fileName }}</span>
-            <span class="backup-meta">{{ formatDateTime(b.createdAt) }} · {{ formatBytes(b.sizeBytes) }}</span>
+          <div class="setting-name">数据保存在安装目录中</div>
+          <div class="setting-desc">
+            所有任务、执行记录与设置都保存在本地 SQLite 文件 todo.db 中，无网络依赖。数据文件位于程序所在目录，即安装时在安装程序中选定的安装目录，安装完成后全部数据都会写入该目录。
           </div>
-          <button
-            class="btn btn-ghost btn-sm"
-            type="button"
-            :disabled="settings.locked"
-            @click="restoreTarget = b"
-          >
-            <AppIcon name="restore" :size="14" />恢复
-          </button>
         </div>
       </div>
+      <div class="db-path" title="数据目录">{{ settings.dataDir || '加载中…' }}</div>
     </div>
 
     <!-- 关于 -->
     <div class="card about-card">
       <div class="about-logo"><AppIcon name="today" :size="20" /></div>
       <div class="about-text">
-        <div class="about-name">TodoDesktop <span class="about-version">v0.1.0</span></div>
+        <div class="about-name">待办清单 <span class="about-version">v0.1.0</span></div>
         <div class="about-desc">
           轻量级、跨平台、本地运行的个人待办与周期任务管理工具 · Tauri 2 + Rust + Vue 3 + TypeScript + SQLite
         </div>
@@ -333,20 +277,9 @@ async function confirmExit() {
     </div>
 
     <ConfirmDialog
-      :open="!!restoreTarget"
-      title="从备份恢复"
-      :message="`确定从备份「${restoreTarget?.fileName ?? ''}」恢复吗？当前全部任务、执行记录和设置将被备份内容覆盖，此操作无法撤销。`"
-      confirm-text="恢复数据"
-      danger
-      :busy="busyRestore"
-      @cancel="restoreTarget = null"
-      @confirm="confirmRestore"
-    />
-
-    <ConfirmDialog
       :open="exitConfirm"
       title="退出程序"
-      message="确定退出 TodoDesktop 吗？退出后桌面组件将不再显示，重新打开程序即可恢复。"
+      message="确定退出待办清单吗？退出后桌面组件将不再显示，重新打开程序即可恢复。"
       confirm-text="退出程序"
       danger
       @cancel="exitConfirm = false"
@@ -560,70 +493,6 @@ async function confirmExit() {
   color: var(--text-secondary);
   word-break: break-all;
   user-select: text;
-}
-.data-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 14px;
-}
-.data-tip {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.backup-list {
-  margin-top: 16px;
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-}
-.backup-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  margin-bottom: 8px;
-}
-.backup-empty {
-  padding: 14px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-  color: var(--text-muted);
-  font-size: 12.5px;
-  text-align: center;
-}
-.backup-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 9px 10px;
-  border-radius: var(--radius-sm);
-  transition: background var(--transition);
-}
-.backup-row:hover {
-  background: var(--bg-subtle);
-}
-.backup-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.backup-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  font-family: var(--font-mono);
-  color: var(--text);
-  word-break: break-all;
-}
-.backup-meta {
-  font-size: 11.5px;
-  color: var(--text-muted);
 }
 .about-card {
   display: flex;

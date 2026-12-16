@@ -64,7 +64,7 @@ async function toggleLock() {
       <div class="brand">
         <div class="brand-logo"><AppIcon name="today" :size="18" /></div>
         <div class="brand-text">
-          <span class="brand-name">TodoDesktop</span>
+          <span class="brand-name">待办清单</span>
           <span class="brand-sub">本地待办 · 周期打卡</span>
         </div>
       </div>

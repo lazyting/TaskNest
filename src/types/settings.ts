@@ -2,6 +2,7 @@ export type ThemeName = 'light' | 'dark' | 'mint' | 'warm'
 
 export interface AppSettings {
   alwaysOnTop: boolean
+  /** 悬浮组件透明度：0（背景完全透明，仅保留文字）~ 1 */
   opacity: number
   windowWidth: number
   windowHeight: number
@@ -14,13 +15,6 @@ export interface AppSettings {
 }
 
 export type SettingsPatch = Partial<AppSettings>
-
-export interface BackupInfo {
-  path: string
-  fileName: string
-  sizeBytes: number
-  createdAt: string
-}
 
 export const THEME_OPTIONS: {
   id: ThemeName
