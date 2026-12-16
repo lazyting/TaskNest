@@ -103,7 +103,7 @@ pnpm tauri build      # 打包安装程序
 ## 安装与数据位置
 
 - 不提供固定的默认数据目录。数据目录 = **程序所在目录**，即安装时在安装程序中选定的安装目录。
-- Windows 安装包（NSIS，`installMode: currentUser` 与 MSI）在安装过程中提供安装目录选择项，可修改为任意用户可写目录；安装后 `todo.db` 及全部数据都保存在该目录中。
+- Windows 安装包（NSIS，`installMode: currentUser`）：文件名为 `tasknest_<版本>_x64-setup.exe`，默认安装目录 `%LOCALAPPDATA%\tasknest`（路径与快捷方式均为纯 ASCII，应用界面内的产品名仍显示「待办清单」）；安装过程中提供安装目录选择项，可修改为任意用户可写目录；安装后 `todo.db` 及全部数据都保存在该目录中。
 - 开发模式下程序位于 `src-tauri/target/debug/`，数据文件为 `src-tauri/target/debug/todo.db`。
 - 设置页「数据位置」展示当前数据目录的实际路径；开机启动、窗口位置等设置也保存在同一数据库的 `app_settings` 表中。
 - 暂不提供数据库备份与恢复功能（已从界面、命令与依赖中移除）。
