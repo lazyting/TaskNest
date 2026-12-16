@@ -1,0 +1,182 @@
+/** 任务类型：0 普通待办，1 周期任务 */
+export const TASK_TYPE_NORMAL = 0
+export const TASK_TYPE_REPEAT = 1
+
+/** 重复类型：0 不重复，1 每天，2 每周，3 每月，4 每年 */
+export const REPEAT_NONE = 0
+export const REPEAT_DAILY = 1
+export const REPEAT_WEEKLY = 2
+export const REPEAT_MONTHLY = 3
+export const REPEAT_YEARLY = 4
+
+/** 执行记录状态：0 待办，1 已完成，2 已取消 */
+export const STATUS_TODO = 0
+export const STATUS_DONE = 1
+export const STATUS_CANCELLED = 2
+
+/**
+ * 周期规则（与后端 RepeatRule 枚举一一对应）
+ * - weekly: weekdays 取值 1=周一 … 7=周日
+ * - monthly: day 取值 1..31，当月不存在该日期时按当月最后一天执行
+ * - yearly: month 1..12, day 1..31，2 月 29 日在非闰年按 2 月 28 日执行
+ */
+export type RepeatRule =
+  | { type: 'daily' }
+  | { type: 'weekly'; weekdays: number[] }
+  | { type: 'monthly'; day: number }
+  | { type: 'yearly'; month: number; day: number }
+
+/** 重复类型选择器的值 */
+export interface RepeatValue {
+  repeatType: number
+  rule: RepeatRule | null
+}
+
+export interface Task {
+  id: number
+  title: string
+  description: string
+  taskType: number
+  repeatType: number
+  repeatRule: RepeatRule | null
+  startDate: string
+  endDate: string | null
+  planTime: string | null
+  dueAt: string | null
+  defaultDueTime: string | null
+  isActive: boolean
+  lastGeneratedDate: string | null
+  pausedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * 延期/提前/逾期状态（由 Rust 后端统一计算）
+ * - no_due    未设置截止时间，不判断延期
+ * - pending   未完成且未到截止时间
+ * - early     提前完成（delaySeconds 为负）
+ * - on_time   按时完成
+ * - late      延期完成（delaySeconds 为正）
+ * - overdue   未完成且已超过截止时间（delaySeconds 为逾期时长）
+ * - cancelled 已取消
+ */
+export type OverdueState = 'no_due' | 'pending' | 'early' | 'on_time' | 'late' | 'overdue' | 'cancelled'
+
+export interface Occurrence {
+  id: number
+  taskId: number
+  title: string
+  description: string
+  taskType: number
+  repeatType: number
+  repeatRule: RepeatRule | null
+  planDate: string
+  planTime: string | null
+  dueAt: string | null
+  /** 截止时间是否来自"按当天结束时间（23:59）"的默认规则 */
+  dueIsDefault: boolean
+  status: number
+  completedAt: string | null
+  createdAt: string
+  overdueState: OverdueState
+  /** 与截止时间的差值秒数：延期/逾期为正，提前完成为负 */
+  delaySeconds: number
+}
+
+export interface Progress {
+  total: number
+  done: number
+  cancelled: number
+  rate: number
+}
+
+export interface TodayTasks {
+  date: string
+  today: Occurrence[]
+  overdue: Occurrence[]
+  progress: Progress
+}
+
+export interface TaskSummary {
+  task: Task
+  ruleText: string
+  total: number
+  done: number
+  /** 今日执行记录：周期任务为今天生成的记录；普通待办为其唯一的执行记录 */
+  todayOccurrence: Occurrence | null
+  /** 普通待办的执行记录（周期任务为 null） */
+  normalOccurrence: Occurrence | null
+}
+
+export interface TaskFilter {
+  status?: number | null
+  taskType?: number | null
+  search?: string | null
+}
+
+export interface HistoryFilter {
+  taskId?: number | null
+  fromDate?: string | null
+  toDate?: string | null
+  status?: number | null
+}
+
+export interface DaySummary {
+  date: string
+  total: number
+  done: number
+  pending: number
+  cancelled: number
+}
+
+export interface RepeatStatistics {
+  taskId: number
+  total: number
+  done: number
+  pending: number
+  cancelled: number
+  early: number
+  onTime: number
+  late: number
+  overdue: number
+  completionRate: number
+  currentStreak: number
+  longestStreak: number
+  onTimeRate: number
+}
+
+export interface CreateTaskInput {
+  title: string
+  description?: string | null
+  planDate: string
+  planTime?: string | null
+  dueAt?: string | null
+}
+
+export interface CreateRepeatTaskInput {
+  title: string
+  description?: string | null
+  repeatType: number
+  repeatRule: RepeatRule
+  startDate: string
+  endDate?: string | null
+  defaultDueTime?: string | null
+}
+
+export interface UpdateTaskInput {
+  id: number
+  title: string
+  description?: string | null
+  planDate?: string | null
+  planTime?: string | null
+  dueAt?: string | null
+  defaultDueTime?: string | null
+  endDate?: string | null
+}
+
+export interface UpdateRepeatRuleInput {
+  id: number
+  repeatType: number
+  repeatRule: RepeatRule
+}

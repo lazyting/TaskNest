@@ -1,0 +1,68 @@
+import { invoke } from '@tauri-apps/api/core'
+import type {
+  CreateRepeatTaskInput,
+  CreateTaskInput,
+  DaySummary,
+  HistoryFilter,
+  Occurrence,
+  RepeatStatistics,
+  Task,
+  TaskFilter,
+  TaskSummary,
+  TodayTasks,
+  UpdateRepeatRuleInput,
+  UpdateTaskInput,
+} from '@/types/task'
+import type { AppSettings, BackupInfo, SettingsPatch } from '@/types/settings'
+
+/**
+ * 统一的 Tauri Commands 封装。
+ * 所有核心业务（周期规则、补齐执行记录、延期计算、锁定校验）都在 Rust 后端完成，
+ * 前端只负责界面与交互，不重复实现业务规则。
+ *
+ * 参数名使用 camelCase，Tauri 会自动映射到 Rust 命令的 snake_case 参数。
+ */
+export const api = {
+  // ---------- 待办管理 ----------
+  createTask: (input: CreateTaskInput) => invoke<Task>('create_task', { input }),
+  updateTask: (input: UpdateTaskInput) => invoke<Task>('update_task', { input }),
+  deleteTask: (id: number) => invoke<void>('delete_task', { id }),
+  getTask: (id: number) => invoke<Task>('get_task', { id }),
+  getTasks: (filter?: TaskFilter | null) => invoke<TaskSummary[]>('get_tasks', { filter: filter ?? null }),
+  getTodayTasks: () => invoke<TodayTasks>('get_today_tasks'),
+  completeOccurrence: (id: number) => invoke<Occurrence>('complete_occurrence', { id }),
+  undoOccurrence: (id: number) => invoke<Occurrence>('undo_occurrence', { id }),
+  cancelOccurrence: (id: number) => invoke<Occurrence>('cancel_occurrence', { id }),
+  getTaskHistory: (filter?: HistoryFilter | null) => invoke<Occurrence[]>('get_task_history', { filter: filter ?? null }),
+  getCalendarSummary: (year: number, month: number) => invoke<DaySummary[]>('get_calendar_summary', { year, month }),
+  getOccurrencesByDate: (date: string) => invoke<Occurrence[]>('get_occurrences_by_date', { date }),
+
+  // ---------- 周期任务 ----------
+  createRepeatTask: (input: CreateRepeatTaskInput) => invoke<Task>('create_repeat_task', { input }),
+  updateRepeatRule: (input: UpdateRepeatRuleInput) => invoke<Task>('update_repeat_rule', { input }),
+  pauseRepeatTask: (id: number) => invoke<Task>('pause_repeat_task', { id }),
+  resumeRepeatTask: (id: number) => invoke<Task>('resume_repeat_task', { id }),
+  generateOccurrences: (taskId?: number | null) => invoke<number>('generate_occurrences', { taskId: taskId ?? null }),
+  getRepeatStatistics: (taskId: number) => invoke<RepeatStatistics>('get_repeat_statistics', { taskId }),
+
+  // ---------- 设置与数据管理 ----------
+  getAppSettings: () => invoke<AppSettings>('get_app_settings'),
+  saveAppSettings: (patch: SettingsPatch) => invoke<AppSettings>('save_app_settings', { patch }),
+  backupDatabase: () => invoke<BackupInfo>('backup_database'),
+  restoreDatabase: (backupPath: string) => invoke<AppSettings>('restore_database', { backupPath }),
+  getDatabasePath: () => invoke<string>('get_database_path'),
+  listBackups: () => invoke<BackupInfo[]>('list_backups'),
+  exitApp: () => invoke<void>('exit_app'),
+
+  // ---------- 窗口控制 ----------
+  openWidget: () => invoke<void>('open_widget'),
+  hideWidget: () => invoke<void>('hide_widget'),
+  openMainWindow: () => invoke<void>('open_main_window'),
+  setWindowTop: (windowLabel: string, top: boolean) => invoke<AppSettings>('set_window_top', { windowLabel, top }),
+  setWindowSize: (windowLabel: string, width: number, height: number) =>
+    invoke<void>('set_window_size', { windowLabel, width, height }),
+  setWindowPosition: (windowLabel: string, x: number, y: number) =>
+    invoke<void>('set_window_position', { windowLabel, x, y }),
+  setWindowOpacity: (opacity: number) => invoke<AppSettings>('set_window_opacity', { opacity }),
+  setLocked: (locked: boolean) => invoke<AppSettings>('set_locked', { locked }),
+}

@@ -1,0 +1,27 @@
+/* Mint：薄荷绿 */
+:root[data-theme='mint'] {
+  --bg: #eaf8f2;
+  --bg-card: #ffffff;
+  --bg-subtle: #d9f3e7;
+  --bg-hover: #c9eede;
+  --border: #c2e8d6;
+  --border-strong: #9dd9bf;
+  --text: #103a2c;
+  --text-secondary: #3c6c5b;
+  --text-muted: #6b9484;
+  --accent: #0ea371;
+  --accent-hover: #0b8a5f;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(14, 163, 113, 0.14);
+  --success: #0e9f6e;
+  --success-soft: rgba(14, 159, 110, 0.14);
+  --warning: #c77700;
+  --warning-soft: rgba(199, 119, 0, 0.14);
+  --danger: #dc3d5b;
+  --danger-soft: rgba(220, 61, 91, 0.12);
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgba(10, 60, 45, 0.05), 0 4px 16px rgba(10, 80, 60, 0.08);
+  --shadow-pop: 0 16px 48px rgba(8, 50, 38, 0.22);
+  --overlay-bg: rgba(230, 247, 239, 0.74);
+  color-scheme: light;
+}

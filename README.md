@@ -1,1 +1,224 @@
-# TaskNest
+# TaskNest · TodoDesktop
+
+轻量级、跨平台（Windows / macOS）、本地运行的个人待办与周期任务管理工具。
+无服务器、无网络依赖、无账号体系，所有数据保存在本地 SQLite 中。
+
+- **桌面悬浮小组件**：今日日期、完成进度、今日清单、快速完成、快速新增，支持置顶 / 透明度 / 锁定。
+- **完整管理窗口**：今日待办 / 所有待办 / 周期任务 / 日历 / 历史记录 / 设置与主题。
+- **普通待办**：新增、编辑、删除、完成、取消完成、取消任务，记录计划日期/时间与截止时间。
+- **周期任务**：每天 / 每周 / 每月 / 每年重复，每一次执行生成独立记录；支持暂停、恢复、修改未来规则；漏掉的日期在下次启动或查询时自动补齐。
+- **完成时间与延期**：记录实际完成时间，由 Rust 后端统一判断提前 / 按时 / 延期完成、逾期待办并计算时长。
+- **主题**：Light / Dark / Mint / Warm 四套预设主题，两个窗口实时同步。
+- **数据管理**：SQLite 单文件存储，支持手动备份与从备份恢复；开机启动开关；系统托盘。
+
+> 设计文档见 [`docs/TodoDesktop-PRD-技术实施方案-V1.0.md`](docs/TodoDesktop-PRD-技术实施方案-V1.0.md)。
+
+## 技术栈
+
+| 层次     | 技术                                   |
+| -------- | -------------------------------------- |
+| 桌面框架 | Tauri 2                                |
+| 后端     | Rust + rusqlite（bundled SQLite）      |
+| 前端     | Vue 3 + TypeScript + Vite + Pinia      |
+| 样式     | CSS Variables（四套主题）              |
+| 数据存储 | 本地 SQLite（`todo.db`）               |
+| 系统能力 | 系统托盘、开机启动（tauri-plugin-autostart） |
+
+核心业务逻辑（创建/修改待办、周期规则、补齐记录、完成与取消、延期计算、锁定校验、备份恢复）全部位于 Rust 后端；Vue 只负责界面与交互，不重复实现周期规则。
+
+## 目录结构
+
+```text
+.
+├── docs/                               设计文档（PRD + 技术实施方案）
+├── index.html
+├── package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json
+├── src/
+│   ├── main.ts / App.vue               入口；按窗口 label 渲染 Widget 或 Main
+│   ├── api/index.ts                    invoke() 统一封装
+│   ├── windows/
+│   │   ├── WidgetApp.vue               桌面悬浮组件
+│   │   └── MainApp.vue                 完整管理窗口（侧边导航 + 视图）
+│   ├── components/
+│   │   ├── TaskItem.vue / TaskList.vue 任务卡片与列表
+│   │   ├── TaskForm.vue                新建/编辑待办与周期任务
+│   │   ├── RepeatSelector.vue          周期规则选择器
+│   │   ├── RuleEditModal.vue           修改未来重复规则
+│   │   ├── RepeatTaskCard.vue          周期任务卡片（含统计）
+│   │   ├── ProgressBar.vue             今日进度条
+│   │   ├── WindowToolbar.vue           悬浮组件顶部工具栏（拖动区）
+│   │   ├── LockOverlay.vue             锁定遮罩与解锁按钮
+│   │   └── ConfirmDialog.vue / ToastHost.vue / AppIcon.vue
+│   ├── views/
+│   │   ├── TodayView.vue / AllTasksView.vue / RepeatTasksView.vue
+│   │   ├── CalendarView.vue / HistoryView.vue / SettingsView.vue
+│   ├── stores/taskStore.ts settingsStore.ts windowStore.ts
+│   ├── styles/variables.css light.css dark.css mint.css warm.css
+│   ├── types/task.ts settings.ts
+│   └── utils/format.ts overdue.ts repeat.ts toast.ts
+└── src-tauri/
+    ├── Cargo.toml / build.rs / tauri.conf.json
+    ├── capabilities/default.json       窗口与插件权限
+    ├── icons/                          应用图标（由 `pnpm tauri icon` 生成）
+    ├── migrations/001_init.sql         初始数据库结构
+    └── src/
+        ├── main.rs / lib.rs            启动入口、状态、托盘、窗口事件
+        ├── error.rs                    统一错误类型
+        ├── commands/                   task / repeat / settings / window commands
+        ├── services/                   task / repeat / occurrence / overdue / settings service
+        ├── database/                   connection.rs / migrations.rs
+        └── models/                     task / occurrence / settings
+```
+
+## 环境要求
+
+- Node.js LTS（开发时使用 v26 验证，其他 LTS 版本均可）
+- pnpm（推荐；仓库包含 `pnpm-lock.yaml`）
+- Rust stable
+- Tauri 2 系统依赖：Windows 需要 WebView2 与 MSVC 构建工具；macOS 需要 Xcode Command Line Tools
+
+```bash
+node -v
+rustc --version
+cargo --version
+pnpm -v
+```
+
+## 开发与构建
+
+```bash
+pnpm install          # 安装前端依赖
+pnpm tauri dev        # 开发模式（同时启动 Vite 与 Tauri）
+pnpm typecheck        # vue-tsc 类型检查
+pnpm build            # 仅构建前端（vue-tsc + vite build）
+pnpm tauri build      # 打包安装程序
+```
+
+产物位置：`src-tauri/target/release/bundle/`（Windows 生成 `.msi` / `.exe`，macOS 生成 `.dmg`）。
+`.github/workflows/release.yml` 提供基于 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发）。
+
+## 数据存储
+
+| 平台    | 路径                                                       |
+| ------- | ---------------------------------------------------------- |
+| Windows | `%APPDATA%/TodoDesktop/todo.db` 与 `backups/`              |
+| macOS   | `~/Library/Application Support/TodoDesktop/todo.db` 与 `backups/` |
+
+路径通过 Tauri 系统目录 API 获取（`app.path().data_dir()`），不在代码中写死。设置统一保存在 SQLite 的 `app_settings` 表。
+
+### 数据表
+
+PRD 建议的 4 张表均已实现：
+
+- `tasks`：任务主表（普通任务与周期任务模板）。在建议字段之外补充了 `plan_time`、`due_at`（普通待办的"计划时间"与"具体截止时间"）、`last_generated_date`（增量补齐游标）与 `paused_at`（暂停时间）。
+- `task_occurrences`：执行记录表，唯一索引 `idx_task_occurrence_unique(task_id, plan_date)` 防止重复生成；外键 `ON DELETE CASCADE`。
+- `app_settings`：`always_on_top`、`opacity`、`window_width`、`window_height`、`window_x`、`window_y`、`theme`、`locked`、`widget_enabled`、`autostart`。
+- `schema_version`：数据库结构版本，用于程序升级时自动迁移（见 `database/migrations.rs`）。
+
+时间约定：`plan_date` 为本地日期 `YYYY-MM-DD`；`due_at`、`completed_at` 以及设置中的时间均为 UTC ISO 8601 字符串（如 `2026-12-16T14:00:00Z`），界面按本地时区展示。
+
+## 核心业务规则（均由 Rust 实现）
+
+### 任务状态与延期
+
+- 状态：`0 TODO`、`1 DONE`、`2 CANCELLED`。延期不是独立状态，而是实时计算：
+  `延期时长 = completed_at − due_at`。
+- 判断规则（`services/overdue_service.rs`）：
+  - 完成时间早于截止 → `early`（提前完成，`delaySeconds < 0`）
+  - 等于截止 → `on_time`
+  - 晚于截止 → `late`（延期完成）
+  - 未完成且当前时间晚于截止 → `overdue`（逾期待办，`delaySeconds` 为已逾期时长）
+  - 未设置截止时间 → `no_due`（不判断延期）
+- 周期任务的"默认截止时间"（`default_due_time`）按天生效：`due_at = plan_date + HH:MM`。未设置时，按 **当天 23:59:59** 作为默认截止基准，记录上标记 `dueIsDefault = true`，界面显示"默认截止 23:59"以明确标识这是默认规则。
+
+### 周期规则
+
+规则以 JSON 存于 `tasks.repeat_rule`：
+
+```json
+{ "type": "daily" }
+{ "type": "weekly", "weekdays": [1, 3, 5] }
+{ "type": "monthly", "day": 15 }
+{ "type": "yearly", "month": 12, "day": 15 }
+```
+
+- `weekly`：`weekdays` 取 1=周一 … 7=周日。
+- `monthly`：指定 29/30/31 日时，当月不存在该日期则按当月最后一天执行。
+- `yearly`：2 月 29 日在非闰年按 2 月 28 日执行。
+
+### 执行记录生成与漏期补齐
+
+- 创建周期任务、程序启动、查询今日任务/日历/历史/统计时，按需为启用的周期任务增量补齐至今天（不超过 `end_date`）。无需后台常驻定时服务。
+- 通过 `task_id + plan_date` 唯一约束 + `INSERT OR IGNORE` 防重；`last_generated_date` 记录已生成到的日期。
+- 每次周期记录相互独立：今天完成不影响明天，某天未完成也不会自动取消后续日期。
+
+### 暂停 / 恢复 / 修改规则
+
+- **暂停**：先补齐今天及之前的记录，再停止生成；期间不生成记录，历史记录保留。
+- **恢复**：把补齐游标推进到"昨天"，暂停期间的日期不补生成，从恢复当天开始重新生成。
+- **修改重复规则**：不修改 `last_generated_date`，已生成记录保持不变，新规则只作用于未来尚未生成的日期。
+
+### 锁定
+
+- 锁定状态保存在后端 `app_settings.locked` 中并广播到两个窗口；界面显示全屏遮罩（仅保留解锁按钮），同时后端所有写命令都会返回"应用已锁定"。
+- 锁定仅用于防误触，不属于安全保护。
+
+### 透明度
+
+- 范围 20%～100%，通过 CSS 变量（`--window-opacity-pct` / `--card-opacity-pct`）作用于悬浮组件的窗口与卡片背景，文字保持不透明。该方案在 Windows（WebView2）与 macOS（WKWebView）上表现一致。
+
+## Tauri Commands
+
+前端通过 `src/api/index.ts` 调用，命令定义在 `src-tauri/src/commands/`：
+
+| 模块     | 命令 |
+| -------- | ---- |
+| 待办管理 | `create_task` `update_task` `delete_task` `get_task` `get_tasks` `get_today_tasks` `complete_occurrence` `undo_occurrence` `cancel_occurrence` `get_task_history` `get_calendar_summary` `get_occurrences_by_date` |
+| 周期任务 | `create_repeat_task` `update_repeat_rule` `pause_repeat_task` `resume_repeat_task` `generate_occurrences` `get_repeat_statistics` |
+| 设置与数据 | `get_app_settings` `save_app_settings` `backup_database` `restore_database` `get_database_path` `list_backups` `exit_app` |
+| 桌面控制 | `open_widget` `hide_widget` `open_main_window` `set_window_top` `set_window_size` `set_window_position` `set_window_opacity` `set_locked` |
+
+窗口事件（`app.emit` 广播到两个窗口，前端监听后刷新）：
+
+```text
+task:created  task:updated  task:completed  task:deleted
+settings:changed  theme:changed  lock:changed
+window:open-main  window:close-main
+```
+
+## 窗口与托盘
+
+- `main`：完整管理窗口（`tauri.conf.json` 中创建）。关闭按钮仅隐藏窗口并隐藏到托盘，不退出程序。
+- `widget`：桌面悬浮组件，运行时创建。无边框、透明、可拖动（顶部标题区域）、可缩放、可置顶、不占任务栏；位置与尺寸在拖动/缩放结束后防抖保存到 `app_settings`，下次创建时恢复。
+- 系统托盘菜单：打开主窗口 / 显示桌面组件 / 隐藏桌面组件 / 锁定·解锁 / 退出程序；左键单击托盘图标打开主窗口。
+- 开机启动开关通过 `tauri-plugin-autostart` 调用系统启动项（Windows 启动项 / macOS 登录启动项）。
+
+## 备份与恢复
+
+- 备份：`VACUUM INTO` 在 `backups/` 目录生成 `todo-backup-YYYYMMDD-HHMMSS.db`（一致性副本，包含 WAL 数据）。
+- 恢复：校验备份文件包含 `tasks` / `task_occurrences` / `app_settings` 三张表后，使用 SQLite Online Backup API 复制回当前连接，随后重新开启外键约束并执行迁移，无需重启应用。恢复需处于未锁定状态。
+
+## 验收测试对照（PRD 19）
+
+| 编号 | 场景 | 实现位置 |
+| ---- | ---- | -------- |
+| T01–T03 | 普通待办的创建、完成与实际完成时间、延期计算 | `task_service.rs` `overdue_service.rs` |
+| T04–T05 | 每日任务每天独立生成、今日完成不影响明天 | `repeat_service.rs` `generate_for_task` + 唯一索引 |
+| T06 | 漏开机三天自动补齐 | 启动时与查询时的 `generate_for_task`（按 `last_generated_date` 增量补齐） |
+| T07 | 修改重复规则历史不变 | `update_repeat_rule` 不修改已生成记录与游标 |
+| T08 | 暂停期间不生成 | `pause_task` / `resume_task` |
+| T09 | 每月 31 日短月份 | `rule_matches` → `min(day, days_in_month)` |
+| T10 | 每年 2 月 29 日非闰年 | `rule_matches` → `min(day, days_in_month)` |
+| T11 | 双窗口数据一致 | 单进程共享 `AppState` 数据库 + `task:*` 事件广播刷新 |
+| T12 | 锁定后不能修改 | 遮罩 + 后端 `ensure_unlocked` |
+| T13 | 切换主题两窗口同步 | `settings:changed` / `theme:changed` 广播 + CSS Variables |
+| T14 | 关闭主窗口悬浮组件正常运行 | `CloseRequested` 仅隐藏主窗口 |
+| T15 | 重启数据不丢失 | SQLite 文件 + `app_settings` |
+| T16 | 备份恢复 | `backup_database` / `restore_database` |
+
+## 当前验证状态
+
+- ✅ `pnpm typecheck`（vue-tsc）与 `pnpm build` 已通过。
+- ⚠️ 生成环境的机器上未安装 Rust 工具链与 MSVC 构建工具，**Rust 后端尚未在本地编译运行**；首次在有 Rust 环境的机器上执行 `pnpm tauri dev` 时如遇到编译问题需按提示修正（例如 Tauri / rusqlite 小版本 API 差异）。
+- 跨平台窗口透明、置顶、托盘等行为需在 Windows 与 macOS 上分别实测。
+- macOS 正式分发需要 Apple Developer 签名与公证，Windows 正式发布建议代码签名。

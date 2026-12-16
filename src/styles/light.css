@@ -1,0 +1,27 @@
+/* Light：简洁浅色 */
+:root[data-theme='light'] {
+  --bg: #f3f5fa;
+  --bg-card: #ffffff;
+  --bg-subtle: #eef1f7;
+  --bg-hover: #e6ebf4;
+  --border: #e3e8f1;
+  --border-strong: #cdd6e4;
+  --text: #1b2434;
+  --text-secondary: #525f78;
+  --text-muted: #8b96ab;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(59, 130, 246, 0.12);
+  --success: #16a34a;
+  --success-soft: rgba(22, 163, 74, 0.12);
+  --warning: #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.13);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.11);
+  --radius-card: 12px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.06);
+  --shadow-pop: 0 16px 48px rgba(15, 23, 42, 0.2);
+  --overlay-bg: rgba(240, 244, 250, 0.72);
+  color-scheme: light;
+}

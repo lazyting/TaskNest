@@ -1,0 +1,27 @@
+/* Warm：暖色 */
+:root[data-theme='warm'] {
+  --bg: #faf1e6;
+  --bg-card: #fffaf3;
+  --bg-subtle: #f5e4d0;
+  --bg-hover: #efd9bf;
+  --border: #ead3b8;
+  --border-strong: #d9b992;
+  --text: #3d2a1c;
+  --text-secondary: #775a45;
+  --text-muted: #a0846d;
+  --accent: #d96f36;
+  --accent-hover: #c25f28;
+  --accent-contrast: #ffffff;
+  --accent-soft: rgba(217, 111, 54, 0.14);
+  --success: #4b975a;
+  --success-soft: rgba(75, 151, 90, 0.14);
+  --warning: #c8821a;
+  --warning-soft: rgba(200, 130, 26, 0.15);
+  --danger: #cf4453;
+  --danger-soft: rgba(207, 68, 83, 0.12);
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgba(80, 50, 20, 0.05), 0 4px 16px rgba(100, 60, 20, 0.08);
+  --shadow-pop: 0 16px 48px rgba(70, 40, 15, 0.22);
+  --overlay-bg: rgba(250, 240, 228, 0.76);
+  color-scheme: light;
+}

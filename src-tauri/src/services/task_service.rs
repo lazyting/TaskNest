@@ -1,0 +1,539 @@
+use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use rusqlite::Connection;
+
+use crate::error::{AppError, AppResult};
+use crate::models::occurrence::{
+    DaySummary, HistoryFilter, OccurrenceDto, ProgressDto, TodayTasksDto, STATUS_CANCELLED,
+    STATUS_DONE, STATUS_TODO,
+};
+use crate::models::task::{
+    task_from_row, CreateTaskInput, Task, TaskFilter, TaskSummary, UpdateTaskInput,
+    TASK_SELECT_COLUMNS, TASK_TYPE_NORMAL, TASK_TYPE_REPEAT,
+};
+use crate::services::occurrence_service::OCCURRENCE_SELECT;
+use crate::services::{occurrence_service, overdue_service, repeat_service, settings_service};
+use crate::AppState;
+
+// ---------------------------------------------------------------------------
+// 校验与规范化
+// ---------------------------------------------------------------------------
+
+pub fn normalize_title(title: &str) -> AppResult<String> {
+    let trimmed = title.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::Validation("任务名称不能为空".into()));
+    }
+    if trimmed.chars().count() > 200 {
+        return Err(AppError::Validation("任务名称不能超过 200 个字符".into()));
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn normalize_optional(value: Option<String>) -> Option<String> {
+    value.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+fn normalize_time(value: Option<String>) -> AppResult<Option<String>> {
+    match normalize_optional(value) {
+        Some(t) => Ok(Some(repeat_service::parse_time(&t)?.format("%H:%M").to_string())),
+        None => Ok(None),
+    }
+}
+
+/// 截止时间统一规范为 UTC ISO 8601 字符串
+fn normalize_due_at(value: Option<String>) -> AppResult<Option<String>> {
+    match normalize_optional(value) {
+        None => Ok(None),
+        Some(v) => {
+            let parsed = DateTime::parse_from_rfc3339(&v)
+                .map_err(|_| AppError::Validation("截止时间格式无效".into()))?;
+            Ok(Some(
+                parsed
+                    .with_timezone(&Utc)
+                    .to_rfc3339_opts(SecondsFormat::Secs, true),
+            ))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 任务查询辅助
+// ---------------------------------------------------------------------------
+
+pub fn get_task_by_id(conn: &Connection, id: i64) -> AppResult<Task> {
+    let sql = format!("SELECT {TASK_SELECT_COLUMNS} FROM tasks WHERE id = ?1");
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let mut rows = stmt.query([id])?;
+    match rows.next()? {
+        Some(row) => {
+            let task = task_from_row(row)?;
+            Ok(task)
+        }
+        None => Err(AppError::NotFound(format!("任务 #{id}"))),
+    }
+}
+
+/// 所有启用中的周期任务（用于补齐执行记录）
+pub fn list_active_repeat_tasks(conn: &Connection) -> AppResult<Vec<Task>> {
+    let sql = format!(
+        "SELECT {TASK_SELECT_COLUMNS} FROM tasks WHERE task_type = {TASK_TYPE_REPEAT} AND is_active = 1 AND repeat_type != 0 ORDER BY id ASC"
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let mapped = stmt.query_map([], task_from_row)?;
+    let mut list = Vec::new();
+    for item in mapped {
+        list.push(item?);
+    }
+    Ok(list)
+}
+
+/// 查询前补齐所有启用中周期任务到今天的执行记录
+fn generate_for_all_active(conn: &Connection, today: NaiveDate) -> AppResult<()> {
+    for task in list_active_repeat_tasks(conn)? {
+        repeat_service::generate_for_task(conn, &task, today)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 待办管理
+// ---------------------------------------------------------------------------
+
+/// 创建普通待办：写入任务主表，并创建唯一一条执行记录
+pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> {
+    let mut conn = state.conn()?;
+    settings_service::ensure_unlocked(&conn)?;
+
+    let title = normalize_title(&input.title)?;
+    let description = input.description.unwrap_or_default().trim().to_string();
+    let plan_date = repeat_service::format_date(repeat_service::parse_date(&input.plan_date)?);
+    let plan_time = normalize_time(input.plan_time)?;
+    let due_at = normalize_due_at(input.due_at)?;
+    let now = overdue_service::now_utc_iso();
+
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, plan_time, due_at, is_active, created_at, updated_at) VALUES (?1, ?2, 0, 0, NULL, ?3, ?4, ?5, 1, ?6, ?6)",
+        rusqlite::params![title, description, plan_date, plan_time, due_at, now],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO task_occurrences (task_id, plan_date, due_at, status, created_at) VALUES (?1, ?2, ?3, 0, ?4)",
+        rusqlite::params![id, plan_date, due_at, now],
+    )?;
+    tx.commit()?;
+
+    get_task_by_id(&conn, id)
+}
+
+/// 修改任务：普通待办同时更新其执行记录的计划日期与截止时间；
+/// 周期任务更新默认截止时间/结束日期，并同步今天尚未完成记录的截止时间
+pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> {
+    let mut conn = state.conn()?;
+    settings_service::ensure_unlocked(&conn)?;
+
+    let existing = get_task_by_id(&conn, input.id)?;
+    let title = normalize_title(&input.title)?;
+    let description = input.description.unwrap_or_default().trim().to_string();
+    let now = overdue_service::now_utc_iso();
+
+    if existing.task_type == TASK_TYPE_NORMAL {
+        let plan_date_raw = normalize_optional(input.plan_date)
+            .ok_or_else(|| AppError::Validation("计划日期不能为空".into()))?;
+        let plan_date = repeat_service::format_date(repeat_service::parse_date(&plan_date_raw)?);
+        let plan_time = normalize_time(input.plan_time)?;
+        let due_at = normalize_due_at(input.due_at)?;
+
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE tasks SET title = ?1, description = ?2, start_date = ?3, plan_time = ?4, due_at = ?5, updated_at = ?6 WHERE id = ?7",
+            rusqlite::params![title, description, plan_date, plan_time, due_at, now, existing.id],
+        )?;
+        tx.execute(
+            "UPDATE task_occurrences SET plan_date = ?1, due_at = ?2 WHERE task_id = ?3",
+            rusqlite::params![plan_date, due_at, existing.id],
+        )?;
+        tx.commit()?;
+    } else {
+        let default_due_time = normalize_time(input.default_due_time)?;
+        let end_date = match normalize_optional(input.end_date) {
+            Some(e) => {
+                let formatted = repeat_service::format_date(repeat_service::parse_date(&e)?);
+                if formatted < existing.start_date {
+                    return Err(AppError::Validation("结束日期不能早于开始日期".into()));
+                }
+                Some(formatted)
+            }
+            None => None,
+        };
+
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE tasks SET title = ?1, description = ?2, default_due_time = ?3, end_date = ?4, updated_at = ?5 WHERE id = ?6",
+            rusqlite::params![title, description, default_due_time, end_date, now, existing.id],
+        )?;
+        // 今天尚未完成的执行记录同步新的截止时间（历史记录保持不变）
+        let today = repeat_service::today_local();
+        let today_str = repeat_service::format_date(today);
+        let due = repeat_service::occurrence_due_at(default_due_time.as_deref(), today)?;
+        tx.execute(
+            "UPDATE task_occurrences SET due_at = ?1 WHERE task_id = ?2 AND plan_date = ?3 AND status = 0",
+            rusqlite::params![due, existing.id, today_str],
+        )?;
+        tx.commit()?;
+    }
+
+    get_task_by_id(&conn, existing.id)
+}
+
+/// 删除任务（外键级联删除其全部执行记录）
+pub fn delete_task(state: &AppState, id: i64) -> AppResult<()> {
+    let conn = state.conn()?;
+    settings_service::ensure_unlocked(&conn)?;
+    let affected = conn.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+    if affected == 0 {
+        return Err(AppError::NotFound(format!("任务 #{id}")));
+    }
+    Ok(())
+}
+
+/// 完成执行记录：记录当前系统时间作为实际完成时间，延期状态由后端按规则计算
+pub fn complete_occurrence(state: &AppState, id: i64) -> AppResult<OccurrenceDto> {
+    let conn = state.conn()?;
+    settings_service::ensure_unlocked(&conn)?;
+
+    let occ = occurrence_service::get_occurrence_dto(&conn, id)?;
+    if occ.status == STATUS_DONE {
+        return Ok(occ);
+    }
+    if occ.status == STATUS_CANCELLED {
+        return Err(AppError::Validation(
+            "已取消的任务不能直接完成，请先恢复为待办".into(),
+        ));
+    }
+
+    let now = overdue_service::now_utc_iso();
+    conn.execute(
+        "UPDATE task_occurrences SET status = ?1, completed_at = ?2 WHERE id = ?3",
+        rusqlite::params![STATUS_DONE, now, id],
+    )?;
+    occurrence_service::get_occurrence_dto(&conn, id)
+}
+
+/// 取消完成 / 恢复为待办：状态恢复为 TODO 并清空 completed_at，延期情况重新计算
+pub fn undo_occurrence(state: &AppState, id: i64) -> AppResult<OccurrenceDto> {
+    let conn = state.conn()?;
+    settings_service::ensure_unlocked(&conn)?;
+    let _ = occurrence_service::get_occurrence_dto(&conn, id)?;
+
+    conn.execute(
+        "UPDATE task_occurrences SET status = ?1, completed_at = NULL WHERE id = ?2",
+        rusqlite::params![STATUS_TODO, id],
+    )?;
+    occurrence_service::get_occurrence_dto(&conn, id)
+}
+
+/// 取消任务：状态置为 CANCELLED 并清空完成时间
+pub fn cancel_occurrence(state: &AppState, id: i64) -> AppResult<OccurrenceDto> {
+    let conn = state.conn()?;
+    settings_service::ensure_unlocked(&conn)?;
+    let _ = occurrence_service::get_occurrence_dto(&conn, id)?;
+
+    conn.execute(
+        "UPDATE task_occurrences SET status = ?1, completed_at = NULL WHERE id = ?2",
+        rusqlite::params![STATUS_CANCELLED, id],
+    )?;
+    occurrence_service::get_occurrence_dto(&conn, id)
+}
+
+// ---------------------------------------------------------------------------
+// 查询接口
+// ---------------------------------------------------------------------------
+
+/// 今日任务的排序：未完成在前（按截止时间升序，逾期越久越靠前），
+/// 其次是已完成（按完成时间倒序），最后是已取消
+fn occurrence_sort_key(o: &OccurrenceDto) -> (i64, i64, i64) {
+    match o.status {
+        STATUS_TODO => {
+            let due = o
+                .due_at
+                .as_deref()
+                .and_then(overdue_service::parse_utc)
+                .map(|d| d.timestamp())
+                .unwrap_or(i64::MAX / 2);
+            (0, due, o.id)
+        }
+        STATUS_DONE => {
+            let completed = o
+                .completed_at
+                .as_deref()
+                .and_then(overdue_service::parse_utc)
+                .map(|d| d.timestamp())
+                .unwrap_or(0);
+            (1, -completed, o.id)
+        }
+        _ => (2, 0, o.id),
+    }
+}
+
+/// 查询今日任务：启动/查询时按需补齐周期记录，同时返回今日进度与逾期的历史未完成待办
+pub fn get_today_tasks(state: &AppState) -> AppResult<TodayTasksDto> {
+    let conn = state.conn()?;
+    let today = repeat_service::today_local();
+    let today_str = repeat_service::format_date(today);
+
+    generate_for_all_active(&conn, today)?;
+
+    let now = Utc::now();
+    let mut today_items = occurrence_service::query_occurrences(
+        &conn,
+        "WHERE o.plan_date = ?1",
+        rusqlite::params![today_str],
+        now,
+    )?;
+    today_items.sort_by(|a, b| occurrence_sort_key(a).cmp(&occurrence_sort_key(b)));
+
+    let overdue_items = occurrence_service::query_occurrences(
+        &conn,
+        "WHERE o.plan_date < ?1 AND o.status = 0 ORDER BY o.due_at IS NULL, o.due_at ASC, o.plan_date ASC, o.id ASC",
+        rusqlite::params![today_str],
+        now,
+    )?;
+
+    let cancelled = today_items
+        .iter()
+        .filter(|o| o.status == STATUS_CANCELLED)
+        .count() as i64;
+    let total = today_items.len() as i64 - cancelled;
+    let done = today_items
+        .iter()
+        .filter(|o| o.status == STATUS_DONE)
+        .count() as i64;
+    let rate = if total > 0 {
+        done as f64 / total as f64
+    } else {
+        0.0
+    };
+
+    Ok(TodayTasksDto {
+        date: today_str,
+        today: today_items,
+        overdue: overdue_items,
+        progress: ProgressDto {
+            total,
+            done,
+            cancelled,
+            rate,
+        },
+    })
+}
+
+/// 查询任务列表（任务模板 + 执行统计），支持按状态/类型/关键词筛选
+pub fn get_tasks(state: &AppState, filter: Option<TaskFilter>) -> AppResult<Vec<TaskSummary>> {
+    let conn = state.conn()?;
+    let filter = filter.unwrap_or_default();
+    let today = repeat_service::today_local();
+    let today_str = repeat_service::format_date(today);
+
+    generate_for_all_active(&conn, today)?;
+
+    let mut sql = format!("SELECT {TASK_SELECT_COLUMNS} FROM tasks WHERE 1 = 1");
+    let mut values: Vec<rusqlite::types::Value> = Vec::new();
+
+    if let Some(task_type) = filter.task_type {
+        sql.push_str(" AND task_type = ?");
+        values.push(rusqlite::types::Value::Integer(task_type));
+    }
+    if let Some(search) = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        sql.push_str(" AND (LOWER(title) LIKE ? OR LOWER(description) LIKE ?)");
+        let pattern = format!("%{}%", search.to_lowercase());
+        values.push(rusqlite::types::Value::Text(pattern.clone()));
+        values.push(rusqlite::types::Value::Text(pattern));
+    }
+    sql.push_str(" ORDER BY id DESC");
+
+    let tasks: Vec<Task> = {
+        let mut stmt = conn.prepare(&sql)?;
+        let mapped = stmt.query_map(rusqlite::params_from_iter(values.iter()), task_from_row)?;
+        let mut list = Vec::new();
+        for item in mapped {
+            list.push(item?);
+        }
+        list
+    };
+
+    let now = Utc::now();
+    let mut summaries = Vec::new();
+    for task in tasks {
+        let rule_text = task.rule_text();
+        let (total, done, today_occurrence, normal_occurrence) = if task.task_type == TASK_TYPE_NORMAL
+        {
+            let occurrences = occurrence_service::query_occurrences(
+                &conn,
+                "WHERE o.task_id = ?1 ORDER BY o.id ASC LIMIT 1",
+                rusqlite::params![task.id],
+                now,
+            )?;
+            let first = occurrences.into_iter().next();
+            let total = if first.is_some() { 1 } else { 0 };
+            let done = if first
+                .as_ref()
+                .map(|o| o.status == STATUS_DONE)
+                .unwrap_or(false)
+            {
+                1
+            } else {
+                0
+            };
+            (total, done, first.clone(), first)
+        } else {
+            let (total, done) = occurrence_service::task_occurrence_counts(&conn, task.id)?;
+            let today_occ = occurrence_service::query_occurrences(
+                &conn,
+                "WHERE o.task_id = ?1 AND o.plan_date = ?2 LIMIT 1",
+                rusqlite::params![task.id, today_str],
+                now,
+            )?;
+            (total, done, today_occ.into_iter().next(), None)
+        };
+
+        if let Some(status) = filter.status {
+            let matches = today_occurrence
+                .as_ref()
+                .map(|o| o.status == status)
+                .unwrap_or(false);
+            if !matches {
+                continue;
+            }
+        }
+
+        summaries.push(TaskSummary {
+            task,
+            rule_text,
+            total,
+            done,
+            today_occurrence,
+            normal_occurrence,
+        });
+    }
+
+    Ok(summaries)
+}
+
+/// 查询历史执行记录（按计划日期倒序，最多返回 1000 条）
+pub fn get_task_history(state: &AppState, filter: Option<HistoryFilter>) -> AppResult<Vec<OccurrenceDto>> {
+    let conn = state.conn()?;
+    let filter = filter.unwrap_or_default();
+    let today = repeat_service::today_local();
+
+    generate_for_all_active(&conn, today)?;
+
+    let mut clause = String::from("WHERE 1 = 1");
+    let mut values: Vec<rusqlite::types::Value> = Vec::new();
+
+    if let Some(task_id) = filter.task_id {
+        clause.push_str(" AND o.task_id = ?");
+        values.push(rusqlite::types::Value::Integer(task_id));
+    }
+    if let Some(from) = filter
+        .from_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        repeat_service::parse_date(from)?;
+        clause.push_str(" AND o.plan_date >= ?");
+        values.push(rusqlite::types::Value::Text(from.to_string()));
+    }
+    if let Some(to) = filter
+        .to_date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        repeat_service::parse_date(to)?;
+        clause.push_str(" AND o.plan_date <= ?");
+        values.push(rusqlite::types::Value::Text(to.to_string()));
+    }
+    if let Some(status) = filter.status {
+        clause.push_str(" AND o.status = ?");
+        values.push(rusqlite::types::Value::Integer(status));
+    }
+    clause.push_str(" ORDER BY o.plan_date DESC, o.id DESC LIMIT 1000");
+
+    let sql = format!("{OCCURRENCE_SELECT} {clause}");
+    let now = Utc::now();
+    let mut stmt = conn.prepare(&sql)?;
+    let mapped = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+        occurrence_service::occurrence_from_row(row, now)
+    })?;
+    let mut list = Vec::new();
+    for item in mapped {
+        list.push(item?);
+    }
+    Ok(list)
+}
+
+/// 按月汇总每天的执行情况（用于日历视图）
+pub fn get_calendar_summary(state: &AppState, year: i32, month: u32) -> AppResult<Vec<DaySummary>> {
+    if !(1..=12).contains(&month) {
+        return Err(AppError::Validation("月份必须在 1 到 12 之间".into()));
+    }
+    if !(1970..=9999).contains(&year) {
+        return Err(AppError::Validation("年份超出有效范围".into()));
+    }
+
+    let conn = state.conn()?;
+    let today = repeat_service::today_local();
+    generate_for_all_active(&conn, today)?;
+
+    let first = NaiveDate::from_ymd_opt(year, month, 1)
+        .ok_or_else(|| AppError::Validation("无效的年月".into()))?;
+    let last_day = repeat_service::days_in_month(year, month);
+    let last = NaiveDate::from_ymd_opt(year, month, last_day)
+        .ok_or_else(|| AppError::Validation("无效的年月".into()))?;
+    let from = repeat_service::format_date(first);
+    let to = repeat_service::format_date(last);
+
+    let mut stmt = conn.prepare(
+        "SELECT plan_date, COUNT(*), \
+         COALESCE(SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END), 0), \
+         COALESCE(SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END), 0), \
+         COALESCE(SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END), 0) \
+         FROM task_occurrences WHERE plan_date BETWEEN ?1 AND ?2 GROUP BY plan_date ORDER BY plan_date ASC",
+    )?;
+    let mapped = stmt.query_map(rusqlite::params![from, to], |row| {
+        Ok(DaySummary {
+            date: row.get(0)?,
+            total: row.get(1)?,
+            done: row.get(2)?,
+            pending: row.get(3)?,
+            cancelled: row.get(4)?,
+        })
+    })?;
+    let mut list = Vec::new();
+    for item in mapped {
+        list.push(item?);
+    }
+    Ok(list)
+}
+
+/// 查询某一天的全部执行记录（用于日历选中某天后的详情）
+pub fn get_occurrences_by_date(state: &AppState, date: &str) -> AppResult<Vec<OccurrenceDto>> {
+    let conn = state.conn()?;
+    let date_str = repeat_service::format_date(repeat_service::parse_date(date)?);
+    let today = repeat_service::today_local();
+    generate_for_all_active(&conn, today)?;
+
+    occurrence_service::query_occurrences(
+        &conn,
+        "WHERE o.plan_date = ?1 ORDER BY CASE WHEN o.status = 0 THEN 0 WHEN o.status = 1 THEN 1 ELSE 2 END, o.due_at IS NULL, o.due_at ASC, o.id ASC",
+        rusqlite::params![date_str],
+        Utc::now(),
+    )
+}

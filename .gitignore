@@ -1,0 +1,22 @@
+# 依赖与构建产物
+node_modules
+dist
+dist-ssr
+*.local
+
+# 编辑器与系统文件
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+*.log
+
+# Tauri
+src-tauri/target
+src-tauri/gen/schemas
+src-tauri/gen/android
+src-tauri/gen/apple
+
+# 发布产物
+release/
