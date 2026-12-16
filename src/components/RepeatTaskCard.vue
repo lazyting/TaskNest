@@ -37,7 +37,7 @@ const todayTag = computed(() => {
 
 function dueText(): string {
   const t = task.value.defaultDueTime
-  return t ? `默认截止 ${t}` : '默认截止 23:59'
+  return t ? `默认截止 ${t}` : '默认截止 23:59:59'
 }
 
 async function run(action: () => Promise<void>, fallback: string) {

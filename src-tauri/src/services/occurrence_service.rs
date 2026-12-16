@@ -7,7 +7,7 @@ use crate::models::task::{RepeatRule, TASK_TYPE_REPEAT};
 use crate::services::overdue_service;
 
 /// 查询执行记录时统一的 SELECT 片段（JOIN 任务表以带出标题、规则等信息）
-pub const OCCURRENCE_SELECT: &str = "SELECT o.id, o.task_id, t.title, t.description, t.task_type, t.repeat_type, t.repeat_rule, o.plan_date, t.plan_time, o.due_at, t.default_due_time, o.status, o.completed_at, o.created_at FROM task_occurrences o JOIN tasks t ON t.id = o.task_id";
+pub const OCCURRENCE_SELECT: &str = "SELECT o.id, o.task_id, t.title, t.description, t.task_type, t.repeat_type, t.repeat_rule, o.plan_date, t.plan_time, o.due_at, t.default_due_time, t.due_is_default, o.status, o.completed_at, o.created_at FROM task_occurrences o JOIN tasks t ON t.id = o.task_id";
 
 /// 将 JOIN 查询的一行转换为 `OccurrenceDto`，并在此处统一计算延期状态
 pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusqlite::Result<OccurrenceDto> {
@@ -20,6 +20,7 @@ pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusql
     };
     let task_type: i64 = row.get("task_type")?;
     let default_due_time: Option<String> = row.get("default_due_time")?;
+    let task_due_is_default: i64 = row.get("due_is_default")?;
     let status: i64 = row.get("status")?;
     let due_at: Option<String> = row.get("due_at")?;
     let completed_at: Option<String> = row.get("completed_at")?;
@@ -27,12 +28,17 @@ pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusql
     let (overdue_state, delay_seconds) =
         overdue_service::evaluate(status, due_at.as_deref(), completed_at.as_deref(), now);
 
-    // 周期任务未设置默认截止时间时，以当天结束时间 23:59 作为默认判断基准
-    let due_is_default = task_type == TASK_TYPE_REPEAT
-        && default_due_time
+    // 默认截止标识：
+    // - 周期任务：未设置默认截止时间时，以当天结束时间 23:59:59 作为默认判断基准
+    // - 普通待办：选择了截止日期但未选择截止时间时，按截止日期当天 23:59:59
+    let due_is_default = if task_type == TASK_TYPE_REPEAT {
+        default_due_time
             .as_deref()
             .map(|s| s.trim().is_empty())
-            .unwrap_or(true);
+            .unwrap_or(true)
+    } else {
+        task_due_is_default != 0
+    };
 
     Ok(OccurrenceDto {
         id: row.get("id")?,

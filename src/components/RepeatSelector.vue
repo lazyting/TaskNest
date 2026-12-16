@@ -9,7 +9,7 @@ import {
   type RepeatRule,
   type RepeatValue,
 } from '@/types/task'
-import { daysInMonth } from '@/utils/repeat'
+import { daysInMonth, ruleToText } from '@/utils/repeat'
 
 const props = withDefaults(defineProps<{ modelValue: RepeatValue; disabled?: boolean; allowNone?: boolean }>(), {
   disabled: false,
@@ -117,7 +117,7 @@ function setYearlyDay(e: Event) {
     </div>
 
     <div v-if="rule && rule.type === 'weekly'" class="repeat-detail">
-      <span class="detail-label">每周重复日</span>
+      <span class="detail-label">每周重复日（可多选）</span>
       <div class="weekday-row">
         <button
           v-for="w in WEEKDAY_OPTIONS"
@@ -153,6 +153,8 @@ function setYearlyDay(e: Event) {
       </select>
       <span v-if="rule.month === 2 && rule.day === 29" class="inline-hint">非闰年按 2 月 28 日执行</span>
     </div>
+
+    <p v-if="rule" class="rule-preview">重复规则：{{ ruleToText(rule) }}</p>
   </div>
 </template>
 
@@ -219,5 +221,10 @@ function setYearlyDay(e: Event) {
 .inline-hint {
   font-size: 12px;
   color: var(--text-muted);
+}
+.rule-preview {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 </style>

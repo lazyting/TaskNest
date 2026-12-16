@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Occurrence, Task } from '@/types/task'
 import { REPEAT_NONE, TASK_TYPE_REPEAT, type RepeatValue } from '@/types/task'
 import { api } from '@/api'
-import { isoToLocalInput, localInputToIso, todayStr } from '@/utils/format'
+import { isoToLocalDate, isoToLocalTime, todayStr } from '@/utils/format'
 import { defaultRuleFor, ruleToText, validateRepeatValue } from '@/utils/repeat'
 import { errorMessage, toast } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
@@ -26,7 +26,8 @@ const title = ref('')
 const description = ref('')
 const planDate = ref('')
 const planTime = ref('')
-const dueLocal = ref('')
+const dueDate = ref('')
+const dueTime = ref('')
 const repeat = ref<RepeatValue>({ repeatType: REPEAT_NONE, rule: null })
 const defaultDueTime = ref('')
 const endDate = ref('')
@@ -37,6 +38,8 @@ const titleInput = ref<HTMLInputElement | null>(null)
 const isEdit = computed(() => !!props.task)
 const isEditRepeat = computed(() => !!props.task && props.task.taskType === TASK_TYPE_REPEAT)
 const isRepeatMode = computed(() => (isEdit.value ? isEditRepeat.value : repeat.value.repeatType !== REPEAT_NONE))
+/** 通过「新建周期任务」入口打开时必须选择周期规则（不提供"不重复"选项） */
+const mustRepeat = computed(() => !isEdit.value && props.initialRepeatType !== REPEAT_NONE)
 const ruleSummary = computed(() => ruleToText(props.task?.repeatRule ?? null))
 const modalTitle = computed(() => {
   if (isEdit.value) return isEditRepeat.value ? '编辑周期任务' : '编辑待办'
@@ -53,7 +56,8 @@ function resetForm() {
     description.value = t.description
     planDate.value = t.startDate
     planTime.value = ''
-    dueLocal.value = ''
+    dueDate.value = ''
+    dueTime.value = ''
     repeat.value = { repeatType: t.repeatType, rule: t.repeatRule }
     defaultDueTime.value = t.defaultDueTime ?? ''
     endDate.value = t.endDate ?? ''
@@ -62,7 +66,9 @@ function resetForm() {
     description.value = t.description
     planDate.value = o.planDate
     planTime.value = t.planTime ?? ''
-    dueLocal.value = isoToLocalInput(o.dueAt)
+    // 截止日期与时间分开回填；未选择时间（默认 23:59:59）时时间输入框保持空白
+    dueDate.value = isoToLocalDate(o.dueAt)
+    dueTime.value = o.dueIsDefault ? '' : isoToLocalTime(o.dueAt)
     repeat.value = { repeatType: REPEAT_NONE, rule: null }
     defaultDueTime.value = ''
     endDate.value = ''
@@ -71,7 +77,8 @@ function resetForm() {
     description.value = ''
     planDate.value = props.initialDate || todayStr()
     planTime.value = ''
-    dueLocal.value = ''
+    dueDate.value = ''
+    dueTime.value = ''
     const initType = props.initialRepeatType || REPEAT_NONE
     repeat.value = { repeatType: initType, rule: defaultRuleFor(initType) }
     defaultDueTime.value = ''
@@ -89,6 +96,11 @@ watch(
     }
   },
 )
+
+// 清空截止日期时，同时清空已选择的截止时间
+watch(dueDate, (value) => {
+  if (!value) dueTime.value = ''
+})
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape' && props.open) emit('close')
@@ -108,6 +120,16 @@ async function submit() {
   if (!planDate.value) {
     error.value = isRepeatMode.value ? '请选择开始日期' : '请选择计划日期'
     return
+  }
+
+  if (mustRepeat.value && repeat.value.repeatType === REPEAT_NONE) {
+    error.value = '周期任务必须选择重复规则'
+    return
+  }
+
+  const duePayload = {
+    dueDate: dueDate.value || null,
+    dueTime: dueDate.value ? dueTime.value || null : null,
   }
 
   saving.value = true
@@ -133,7 +155,8 @@ async function submit() {
           description: description.value.trim(),
           planDate: planDate.value,
           planTime: planTime.value || null,
-          dueAt: localInputToIso(dueLocal.value),
+          dueDate: duePayload.dueDate,
+          dueTime: duePayload.dueTime,
         })
       }
     } else if (repeat.value.repeatType !== REPEAT_NONE) {
@@ -163,7 +186,8 @@ async function submit() {
         description: description.value.trim(),
         planDate: planDate.value,
         planTime: planTime.value || null,
-        dueAt: localInputToIso(dueLocal.value),
+        dueDate: duePayload.dueDate,
+        dueTime: duePayload.dueTime,
       })
     }
     toast(props.task ? '任务已更新' : isRepeatMode.value ? '周期任务已创建' : '待办已创建', 'success')
@@ -235,12 +259,28 @@ async function submit() {
               </div>
             </div>
 
-            <!-- 普通待办：具体截止时间 -->
-            <div v-if="!isRepeatMode && !isEditRepeat" class="field">
-              <label class="field-label" for="task-due">截止时间</label>
-              <input id="task-due" v-model="dueLocal" class="input" type="datetime-local" />
-              <p class="field-hint">留空则不判断延期；延期时长 = 实际完成时间 − 截止时间。</p>
-            </div>
+            <!-- 普通待办：截止日期与截止时间分开设置 -->
+            <template v-if="!isRepeatMode && !isEditRepeat">
+              <div class="field-row">
+                <div class="field">
+                  <label class="field-label" for="task-due-date">截止日期</label>
+                  <input id="task-due-date" v-model="dueDate" class="input" type="date" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="task-due-time">截止时间</label>
+                  <input
+                    id="task-due-time"
+                    v-model="dueTime"
+                    class="input"
+                    type="time"
+                    :disabled="!dueDate"
+                  />
+                </div>
+              </div>
+              <p class="field-hint due-hint">
+                不选择截止日期则不判断延期；只选择截止日期、不选择时间时，按截止日期当天 23:59:59 作为截止时间（默认不显示时间）。
+              </p>
+            </template>
 
             <!-- 周期任务：重复规则 -->
             <template v-if="isRepeatMode">
@@ -253,14 +293,14 @@ async function submit() {
               </div>
               <div v-else class="field">
                 <span class="field-label">重复类型 <span class="required">*</span></span>
-                <RepeatSelector v-model="repeat" />
+                <RepeatSelector v-model="repeat" :allow-none="!mustRepeat" />
               </div>
 
               <div class="field-row">
                 <div class="field">
                   <label class="field-label" for="task-default-due">默认截止时间</label>
                   <input id="task-default-due" v-model="defaultDueTime" class="input" type="time" />
-                  <p class="field-hint">留空时以当天 23:59 作为默认截止基准（界面标记为「默认截止」）。</p>
+                  <p class="field-hint">留空时以当天 23:59:59 作为默认截止基准（界面标记为「默认截止」）。</p>
                 </div>
                 <div class="field">
                   <label class="field-label" for="task-end-date">结束日期</label>
@@ -325,6 +365,9 @@ async function submit() {
 }
 .readonly-hint {
   margin-top: 0;
+}
+.due-hint {
+  margin-top: -8px;
 }
 .form-error {
   display: flex;

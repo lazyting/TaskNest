@@ -14,7 +14,7 @@ pub const REPEAT_MONTHLY: i64 = 3;
 pub const REPEAT_YEARLY: i64 = 4;
 
 /// 读取 tasks 表时统一使用的列清单（列名与 `task_from_row` 对应）
-pub const TASK_SELECT_COLUMNS: &str = "id, title, description, task_type, repeat_type, repeat_rule, start_date, end_date, plan_time, due_at, default_due_time, is_active, last_generated_date, paused_at, created_at, updated_at";
+pub const TASK_SELECT_COLUMNS: &str = "id, title, description, task_type, repeat_type, repeat_rule, start_date, end_date, plan_time, due_at, default_due_time, is_active, last_generated_date, paused_at, created_at, updated_at, due_date, due_time, due_is_default";
 
 /// 周期规则（与设计文档 11.5 的 JSON 示例一一对应）
 /// - weekly: weekdays 取 1=周一 … 7=周日
@@ -107,7 +107,14 @@ pub struct Task {
     pub start_date: String,
     pub end_date: Option<String>,
     pub plan_time: Option<String>,
+    /// 普通待办截止时间（UTC ISO 8601，由截止日期+时间计算得到）
     pub due_at: Option<String>,
+    /// 普通待办截止日期（本地 YYYY-MM-DD，可选）
+    pub due_date: Option<String>,
+    /// 普通待办截止时间（HH:MM，可选；为空表示按当天 23:59:59）
+    pub due_time: Option<String>,
+    /// 截止时间是否来自"未选择时间 → 当天 23:59:59"的默认规则
+    pub due_is_default: bool,
     pub default_due_time: Option<String>,
     pub is_active: bool,
     pub last_generated_date: Option<String>,
@@ -159,6 +166,9 @@ pub fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         end_date: row.get("end_date")?,
         plan_time: row.get("plan_time")?,
         due_at: row.get("due_at")?,
+        due_date: row.get("due_date")?,
+        due_time: row.get("due_time")?,
+        due_is_default: row.get::<_, i64>("due_is_default")? != 0,
         default_due_time: row.get("default_due_time")?,
         is_active: row.get::<_, i64>("is_active")? != 0,
         last_generated_date: row.get("last_generated_date")?,
@@ -182,8 +192,12 @@ pub struct CreateTaskInput {
     pub plan_date: String,
     #[serde(default)]
     pub plan_time: Option<String>,
+    /// 截止日期 YYYY-MM-DD（可选；留空则不判断延期）
     #[serde(default)]
-    pub due_at: Option<String>,
+    pub due_date: Option<String>,
+    /// 截止时间 HH:MM（可选；未选择时按截止日期当天 23:59:59 计算）
+    #[serde(default)]
+    pub due_time: Option<String>,
 }
 
 /// 创建周期任务
@@ -215,7 +229,9 @@ pub struct UpdateTaskInput {
     #[serde(default)]
     pub plan_time: Option<String>,
     #[serde(default)]
-    pub due_at: Option<String>,
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub due_time: Option<String>,
     #[serde(default)]
     pub default_due_time: Option<String>,
     #[serde(default)]

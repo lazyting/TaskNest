@@ -130,9 +130,9 @@ async function cancelTask() {
         <span
           v-if="showDefaultDueChip"
           class="meta-chip default-due"
-          title="未设置具体截止时间，按当天结束时间（23:59）作为默认判断基准"
+          title="未设置具体截止时间，按当天结束时间（23:59:59）作为默认判断基准"
         >
-          <AppIcon name="clock" :size="11" />默认截止 23:59
+          <AppIcon name="clock" :size="11" />默认截止 23:59:59
         </span>
       </div>
     </div>

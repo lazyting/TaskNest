@@ -54,7 +54,9 @@ async function submitAdd() {
   }
   saving.value = true
   try {
-    await api.createTask({ title, planDate: store.todayDate || todayStr() })
+    const today = store.todayDate || todayStr()
+    // 快速添加：计划日期为今天，截止日期默认为今天；未选择时间 → 当天 23:59:59
+    await api.createTask({ title, planDate: today, dueDate: today })
     newTitle.value = ''
     adding.value = false
     toast('已添加到今日待办', 'success', 1800)

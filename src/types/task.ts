@@ -42,7 +42,14 @@ export interface Task {
   startDate: string
   endDate: string | null
   planTime: string | null
+  /** 普通待办截止时间（UTC ISO，由截止日期+时间计算） */
   dueAt: string | null
+  /** 普通待办截止日期（本地 YYYY-MM-DD，可选） */
+  dueDate: string | null
+  /** 普通待办截止时间（HH:MM，可选；为空表示按当天 23:59:59） */
+  dueTime: string | null
+  /** 截止时间是否来自"未选择时间 → 当天 23:59:59"的默认规则 */
+  dueIsDefault: boolean
   defaultDueTime: string | null
   isActive: boolean
   lastGeneratedDate: string | null
@@ -151,7 +158,10 @@ export interface CreateTaskInput {
   description?: string | null
   planDate: string
   planTime?: string | null
-  dueAt?: string | null
+  /** 截止日期 YYYY-MM-DD；留空则不判断延期 */
+  dueDate?: string | null
+  /** 截止时间 HH:MM；未选择时按截止日期当天 23:59:59 计算（默认不显示） */
+  dueTime?: string | null
 }
 
 export interface CreateRepeatTaskInput {
@@ -170,7 +180,8 @@ export interface UpdateTaskInput {
   description?: string | null
   planDate?: string | null
   planTime?: string | null
-  dueAt?: string | null
+  dueDate?: string | null
+  dueTime?: string | null
   defaultDueTime?: string | null
   endDate?: string | null
 }

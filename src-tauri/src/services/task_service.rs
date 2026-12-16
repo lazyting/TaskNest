@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use chrono::{NaiveDate, NaiveTime, Utc};
 use rusqlite::Connection;
 
 use crate::error::{AppError, AppResult};
@@ -40,18 +40,43 @@ fn normalize_time(value: Option<String>) -> AppResult<Option<String>> {
     }
 }
 
-/// 截止时间统一规范为 UTC ISO 8601 字符串
-fn normalize_due_at(value: Option<String>) -> AppResult<Option<String>> {
-    match normalize_optional(value) {
-        None => Ok(None),
-        Some(v) => {
-            let parsed = DateTime::parse_from_rfc3339(&v)
-                .map_err(|_| AppError::Validation("截止时间格式无效".into()))?;
-            Ok(Some(
-                parsed
-                    .with_timezone(&Utc)
-                    .to_rfc3339_opts(SecondsFormat::Secs, true),
-            ))
+/// 由"截止日期 + 可选截止时间"计算普通待办的截止信息：
+/// 返回 (due_date, due_time, due_at, due_is_default)
+/// - 未选择截止日期：不判断延期（due_at = None），此时不允许单独填写截止时间
+/// - 选择了截止日期但未选择时间：截止时间按当天 23:59:59 计算，并标记 due_is_default
+/// - 选择了截止日期与时间：按该日期时间的本地时区换算为 UTC ISO 8601
+fn compute_due(
+    due_date: Option<String>,
+    due_time: Option<String>,
+) -> AppResult<(Option<String>, Option<String>, Option<String>, bool)> {
+    let due_date = normalize_optional(due_date);
+    let due_time = normalize_time(due_time)?;
+
+    match due_date {
+        None => {
+            if due_time.is_some() {
+                return Err(AppError::Validation(
+                    "设置截止时间前请先选择截止日期".into(),
+                ));
+            }
+            Ok((None, None, None, false))
+        }
+        Some(date_raw) => {
+            let date = repeat_service::parse_date(&date_raw)?;
+            let date_str = repeat_service::format_date(date);
+            match due_time {
+                Some(time_raw) => {
+                    let time = repeat_service::parse_time(&time_raw)?;
+                    let due_at = repeat_service::local_to_utc_iso(date, time);
+                    Ok((Some(date_str), Some(time_raw), Some(due_at), false))
+                }
+                None => {
+                    let end_of_day = NaiveTime::from_hms_opt(23, 59, 59)
+                        .ok_or_else(|| AppError::System("时间构造失败".into()))?;
+                    let due_at = repeat_service::local_to_utc_iso(date, end_of_day);
+                    Ok((Some(date_str), None, Some(due_at), true))
+                }
+            }
         }
     }
 }
@@ -108,13 +133,14 @@ pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> 
     let description = input.description.unwrap_or_default().trim().to_string();
     let plan_date = repeat_service::format_date(repeat_service::parse_date(&input.plan_date)?);
     let plan_time = normalize_time(input.plan_time)?;
-    let due_at = normalize_due_at(input.due_at)?;
+    let (due_date, due_time, due_at, due_is_default) = compute_due(input.due_date, input.due_time)?;
+    let due_default_flag: i64 = if due_is_default { 1 } else { 0 };
     let now = overdue_service::now_utc_iso();
 
     let tx = conn.transaction()?;
     tx.execute(
-        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, plan_time, due_at, is_active, created_at, updated_at) VALUES (?1, ?2, 0, 0, NULL, ?3, ?4, ?5, 1, ?6, ?6)",
-        rusqlite::params![title, description, plan_date, plan_time, due_at, now],
+        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, plan_time, due_at, due_date, due_time, due_is_default, is_active, created_at, updated_at) VALUES (?1, ?2, 0, 0, NULL, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)",
+        rusqlite::params![title, description, plan_date, plan_time, due_at, due_date, due_time, due_default_flag, now],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute(
@@ -142,12 +168,13 @@ pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> 
             .ok_or_else(|| AppError::Validation("计划日期不能为空".into()))?;
         let plan_date = repeat_service::format_date(repeat_service::parse_date(&plan_date_raw)?);
         let plan_time = normalize_time(input.plan_time)?;
-        let due_at = normalize_due_at(input.due_at)?;
+        let (due_date, due_time, due_at, due_is_default) = compute_due(input.due_date, input.due_time)?;
+        let due_default_flag: i64 = if due_is_default { 1 } else { 0 };
 
         let tx = conn.transaction()?;
         tx.execute(
-            "UPDATE tasks SET title = ?1, description = ?2, start_date = ?3, plan_time = ?4, due_at = ?5, updated_at = ?6 WHERE id = ?7",
-            rusqlite::params![title, description, plan_date, plan_time, due_at, now, existing.id],
+            "UPDATE tasks SET title = ?1, description = ?2, start_date = ?3, plan_time = ?4, due_date = ?5, due_time = ?6, due_at = ?7, due_is_default = ?8, updated_at = ?9 WHERE id = ?10",
+            rusqlite::params![title, description, plan_date, plan_time, due_date, due_time, due_at, due_default_flag, now, existing.id],
         )?;
         tx.execute(
             "UPDATE task_occurrences SET plan_date = ?1, due_at = ?2 WHERE task_id = ?3",

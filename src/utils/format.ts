@@ -92,20 +92,20 @@ export function formatPercent(rate: number): string {
   return `${Math.round(safe * 100)}%`
 }
 
-/** ISO UTC 时间 → <input type="datetime-local"> 需要的本地时间字符串 */
-export function isoToLocalInput(iso: string | null | undefined): string {
+/** ISO UTC 时间 → 本地日期字符串 YYYY-MM-DD（用于回填截止日期） */
+export function isoToLocalDate(iso: string | null | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
   if (isNaN(d.getTime())) return ''
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  return toDateStr(d)
 }
 
-/** <input type="datetime-local"> 的本地时间字符串 → ISO UTC 字符串 */
-export function localInputToIso(value: string): string | null {
-  if (!value) return null
-  const d = new Date(value)
-  if (isNaN(d.getTime())) return null
-  return d.toISOString()
+/** ISO UTC 时间 → 本地 HH:mm（用于回填截止时间） */
+export function isoToLocalTime(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 }
 
 export function repeatTypeLabel(repeatType: number): string {
