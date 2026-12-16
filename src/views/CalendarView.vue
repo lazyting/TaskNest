@@ -66,6 +66,11 @@ function cellBadge(date: string): string {
   return eff > 0 ? `${s.done}/${eff}` : ''
 }
 
+/** 日历格显示的农历文本（初一显示月名，其余显示日名） */
+function cellLunar(date: string): string {
+  return summaryMap.value[date]?.lunarText ?? ''
+}
+
 async function loadMonth() {
   loading.value = true
   try {
@@ -169,6 +174,7 @@ async function selectDay(date: string) {
             @click="selectDay(cell.date)"
           >
             <span class="day-num">{{ cell.day }}</span>
+            <span v-if="cellLunar(cell.date)" class="day-lunar">{{ cellLunar(cell.date) }}</span>
             <span v-if="cellBadge(cell.date)" class="day-badge">{{ cellBadge(cell.date) }}</span>
           </button>
         </div>
@@ -179,8 +185,9 @@ async function selectDay(date: string) {
           <div class="section-title day-title">
             <AppIcon name="calendar" :size="15" />
             {{ formatDateCN(selected) }}
+            <span v-if="selectedSummary?.lunarFull" class="day-lunar-full">农历{{ selectedSummary.lunarFull }}</span>
           </div>
-          <div v-if="selectedSummary" class="day-counts">
+          <div v-if="selectedSummary && selectedSummary.total > 0" class="day-counts">
             <span class="tag tone-success">完成 {{ selectedSummary.done }}</span>
             <span class="tag tone-accent">待办 {{ selectedSummary.pending }}</span>
             <span v-if="selectedSummary.cancelled > 0" class="tag tone-muted">取消 {{ selectedSummary.cancelled }}</span>
@@ -281,8 +288,8 @@ async function selectDay(date: string) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-height: 56px;
+  gap: 1px;
+  min-height: 66px;
   padding: 4px 2px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
@@ -304,6 +311,28 @@ async function selectDay(date: string) {
 .day-cell.outside .day-num {
   color: var(--text-muted);
   opacity: 0.55;
+}
+.day-lunar {
+  font-size: 10px;
+  line-height: 1.15;
+  color: var(--text-muted);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.day-cell.outside .day-lunar {
+  opacity: 0.55;
+}
+.day-cell.selected .day-lunar {
+  color: var(--accent-contrast);
+  opacity: 0.9;
+}
+.day-lunar-full {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-left: 4px;
 }
 .day-badge {
   font-size: 10px;

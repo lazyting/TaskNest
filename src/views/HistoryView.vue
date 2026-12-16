@@ -7,6 +7,7 @@ import { useTaskStore } from '@/stores/taskStore'
 import { addDaysStr, formatDateCN, todayStr } from '@/utils/format'
 import { toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
+import DateInput from '@/components/DateInput.vue'
 import TaskList from '@/components/TaskList.vue'
 
 const props = withDefaults(defineProps<{ initialTaskId?: number | null }>(), { initialTaskId: null })
@@ -157,12 +158,12 @@ const grouped = computed(() => {
           </select>
         </div>
         <div class="filter-item">
-          <label class="filter-label" for="history-from">开始日期</label>
-          <input id="history-from" v-model="fromDate" class="input filter-date" type="date" @change="onManualDate" />
+          <span class="filter-label">开始日期</span>
+          <DateInput v-model="fromDate" class="filter-date" aria-label="开始日期" @update:model-value="onManualDate" />
         </div>
         <div class="filter-item">
-          <label class="filter-label" for="history-to">结束日期</label>
-          <input id="history-to" v-model="toDate" class="input filter-date" type="date" @change="onManualDate" />
+          <span class="filter-label">结束日期</span>
+          <DateInput v-model="toDate" class="filter-date" aria-label="结束日期" @update:model-value="onManualDate" />
         </div>
         <div class="filter-item">
           <span class="filter-label">快捷范围</span>
@@ -252,7 +253,7 @@ const grouped = computed(() => {
 }
 .filter-date {
   height: 34px;
-  width: 150px;
+  width: 172px;
   font-size: 13px;
 }
 .stats-grid {

@@ -14,17 +14,28 @@ export const STATUS_TODO = 0
 export const STATUS_DONE = 1
 export const STATUS_CANCELLED = 2
 
+/** 每年条目的历法类型：公历 / 农历 */
+export type CalendarKind = 'solar' | 'lunar'
+
+/** 每年重复中的一条日期（公历：month 1..12，day 按公历月份；农历：month 1..12 正月..十二月，day 1..30） */
+export interface YearlyDate {
+  month: number
+  day: number
+  calendar: CalendarKind
+}
+
 /**
  * 周期规则（与后端 RepeatRule 枚举一一对应）
  * - weekly: weekdays 取值 1=周一 … 7=周日
- * - monthly: day 取值 1..31，当月不存在该日期时按当月最后一天执行
- * - yearly: month 1..12, day 1..31，2 月 29 日在非闰年按 2 月 28 日执行
+ * - monthly: days 为 1..31 的日期列表（最多 5 条），当月不存在该日期时按当月最后一天执行
+ * - yearly: dates 为每年日期列表（最多 5 条），每条可选公历(solar)或农历(lunar)；
+ *   农历按非闰月匹配，农历三十在小月按当月最后一天执行
  */
 export type RepeatRule =
   | { type: 'daily' }
   | { type: 'weekly'; weekdays: number[] }
-  | { type: 'monthly'; day: number }
-  | { type: 'yearly'; month: number; day: number }
+  | { type: 'monthly'; days: number[] }
+  | { type: 'yearly'; dates: YearlyDate[] }
 
 /** 重复类型选择器的值 */
 export interface RepeatValue {
@@ -135,6 +146,10 @@ export interface DaySummary {
   done: number
   pending: number
   cancelled: number
+  /** 日历格显示的农历文本：初一显示月名（正月/闰四月），其余显示日名（初二…三十） */
+  lunarText: string
+  /** 完整农历日期，例如「正月初一」 */
+  lunarFull: string
 }
 
 export interface RepeatStatistics {

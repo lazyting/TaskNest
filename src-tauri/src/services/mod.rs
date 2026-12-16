@@ -1,3 +1,4 @@
+pub mod lunar_service;
 pub mod occurrence_service;
 pub mod overdue_service;
 pub mod repeat_service;

@@ -1,0 +1,2 @@
+-- 周期规则结构升级：每月支持多个日期（days），每年支持多条日期（dates，支持公历/农历）。
+-- repeat_rule 为 JSON 文本，旧格式数据由程序在迁移后通过 normalize_repeat_rules 自动转换。

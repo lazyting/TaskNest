@@ -7,9 +7,10 @@ use rusqlite::Connection;
 use crate::error::{AppError, AppResult};
 use crate::models::occurrence::{OverdueState, RepeatStatistics, STATUS_CANCELLED, STATUS_DONE};
 use crate::models::task::{
-    CreateRepeatTaskInput, RepeatRule, Task, UpdateRepeatRuleInput, REPEAT_DAILY, REPEAT_YEARLY,
+    CalendarKind, CreateRepeatTaskInput, RepeatRule, Task, UpdateRepeatRuleInput, YearlyDate,
+    REPEAT_DAILY, REPEAT_YEARLY,
 };
-use crate::services::{overdue_service, settings_service, task_service};
+use crate::services::{lunar_service, overdue_service, settings_service, task_service};
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -102,18 +103,37 @@ pub fn rule_matches(rule: &RepeatRule, date: NaiveDate) -> bool {
             let weekday = date.weekday().number_from_monday() as u8;
             weekdays.contains(&weekday)
         }
-        RepeatRule::Monthly { day } => {
+        RepeatRule::Monthly { days } => {
             // 当月不存在指定日期（29/30/31 日）时，按当月最后一天执行
             let max_day = days_in_month(date.year(), date.month());
-            date.day() == (*day as u32).min(max_day)
+            days.iter().any(|day| date.day() == (*day as u32).min(max_day))
         }
-        RepeatRule::Yearly { month, day } => {
-            if date.month() != *month {
+        RepeatRule::Yearly { dates } => dates.iter().any(|item| yearly_date_matches(item, date)),
+    }
+}
+
+/// 判断某一天是否匹配"每年"中的一条日期（公历或农历）
+fn yearly_date_matches(item: &YearlyDate, date: NaiveDate) -> bool {
+    match item.calendar {
+        CalendarKind::Solar => {
+            if date.month() != item.month {
                 return false;
             }
-            // 例如 2 月 29 日，在非闰年 month=2 时 max_day=28，按 2 月 28 日执行
+            // 例如 2 月 29 日在非闰年按 2 月 28 日执行
             let max_day = days_in_month(date.year(), date.month());
-            date.day() == (*day).min(max_day)
+            date.day() == item.day.min(max_day)
+        }
+        CalendarKind::Lunar => {
+            let Some(lunar) = lunar_service::to_lunar(date.year(), date.month(), date.day()) else {
+                return false;
+            };
+            // 农历按非闰月匹配（闰月不重复执行，保持每年一次）
+            if lunar.is_leap_month || u32::from(lunar.month) != item.month {
+                return false;
+            }
+            // 例如农历三十在小月（29 天）时按当月最后一天执行
+            let max_day = lunar_service::month_days(lunar.year, lunar.month, false).unwrap_or(30) as u32;
+            u32::from(lunar.day) == item.day.min(max_day)
         }
     }
 }

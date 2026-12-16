@@ -5,7 +5,7 @@ import { STATUS_CANCELLED, STATUS_DONE, STATUS_TODO, TASK_TYPE_REPEAT } from '@/
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { describeOverdue } from '@/utils/overdue'
-import { formatMonthDay, formatShortDateTime, repeatTypeLabel, todayStr } from '@/utils/format'
+import { formatDateTimeCN, formatMonthDay, repeatTypeLabel, todayStr } from '@/utils/format'
 import { toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 
@@ -125,7 +125,7 @@ async function cancelTask() {
           <AppIcon name="clock" :size="11" />计划 {{ occ.planTime }}
         </span>
         <span v-if="!compact && occ.completedAt" class="meta-chip">
-          <AppIcon name="today" :size="11" />完成于 {{ formatShortDateTime(occ.completedAt, true) }}
+          <AppIcon name="today" :size="11" />完成于 {{ formatDateTimeCN(occ.completedAt, true) }}
         </span>
         <span
           v-if="showDefaultDueChip"

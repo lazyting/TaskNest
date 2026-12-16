@@ -59,6 +59,15 @@ export function formatDateTime(iso: string | null | undefined, withSeconds = fal
   return withSeconds ? `${base}:${pad2(d.getSeconds())}` : base
 }
 
+/** ISO 时间 → 本地「年/月/日 时:分[:秒]」，例如 2026年12月16日 20:00:00 */
+export function formatDateTimeCN(iso: string | null | undefined, withSeconds = false): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  const base = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+  return withSeconds ? `${base}:${pad2(d.getSeconds())}` : base
+}
+
 /** ISO 时间 → 本地 MM-DD HH:mm[:ss] */
 export function formatShortDateTime(iso: string | null | undefined, withSeconds = false): string {
   if (!iso) return ''

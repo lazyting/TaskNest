@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, NaiveTime, Utc};
+use chrono::{Datelike, NaiveDate, NaiveTime, Utc};
 use rusqlite::Connection;
 
 use crate::error::{AppError, AppResult};
@@ -506,7 +506,7 @@ pub fn get_task_history(state: &AppState, filter: Option<HistoryFilter>) -> AppR
     Ok(list)
 }
 
-/// 按月汇总每天的执行情况（用于日历视图）
+/// 按月汇总每天的执行情况（用于日历视图）：返回整月每一天（含农历信息，即使没有任务）
 pub fn get_calendar_summary(state: &AppState, year: i32, month: u32) -> AppResult<Vec<DaySummary>> {
     if !(1..=12).contains(&month) {
         return Err(AppError::Validation("月份必须在 1 到 12 之间".into()));
@@ -527,27 +527,59 @@ pub fn get_calendar_summary(state: &AppState, year: i32, month: u32) -> AppResul
     let from = repeat_service::format_date(first);
     let to = repeat_service::format_date(last);
 
-    let mut stmt = conn.prepare(
-        "SELECT plan_date, COUNT(*), \
-         COALESCE(SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END), 0), \
-         COALESCE(SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END), 0), \
-         COALESCE(SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END), 0) \
-         FROM task_occurrences WHERE plan_date BETWEEN ?1 AND ?2 GROUP BY plan_date ORDER BY plan_date ASC",
-    )?;
-    let mapped = stmt.query_map(rusqlite::params![from, to], |row| {
-        Ok(DaySummary {
-            date: row.get(0)?,
-            total: row.get(1)?,
-            done: row.get(2)?,
-            pending: row.get(3)?,
-            cancelled: row.get(4)?,
-        })
-    })?;
-    let mut list = Vec::new();
-    for item in mapped {
-        list.push(item?);
+    // 当月每天的执行统计：(总数, 已完成, 待办, 已取消)
+    let mut counts: std::collections::HashMap<String, (i64, i64, i64, i64)> =
+        std::collections::HashMap::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT plan_date, COUNT(*), \
+             COALESCE(SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END), 0), \
+             COALESCE(SUM(CASE WHEN status = 0 THEN 1 ELSE 0 END), 0), \
+             COALESCE(SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END), 0) \
+             FROM task_occurrences WHERE plan_date BETWEEN ?1 AND ?2 GROUP BY plan_date ORDER BY plan_date ASC",
+        )?;
+        let mapped = stmt.query_map(rusqlite::params![from, to], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                (
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, i64>(4)?,
+                ),
+            ))
+        })?;
+        for item in mapped {
+            let (date, stat) = item?;
+            counts.insert(date, stat);
+        }
     }
-    Ok(list)
+
+    let mut result: Vec<DaySummary> = Vec::with_capacity(last_day as usize);
+    let mut date = first;
+    while date <= last {
+        let date_str = repeat_service::format_date(date);
+        let (total, done, pending, cancelled) = counts.get(&date_str).copied().unwrap_or((0, 0, 0, 0));
+        let (lunar_text, lunar_full) =
+            match crate::services::lunar_service::to_lunar(date.year(), date.month(), date.day()) {
+                Some(lunar) => (
+                    crate::services::lunar_service::day_label(&lunar),
+                    crate::services::lunar_service::full_label(&lunar),
+                ),
+                None => (String::new(), String::new()),
+            };
+        result.push(DaySummary {
+            date: date_str,
+            total,
+            done,
+            pending,
+            cancelled,
+            lunar_text,
+            lunar_full,
+        });
+        date = repeat_service::next_day(date);
+    }
+    Ok(result)
 }
 
 /// 查询某一天的全部执行记录（用于日历选中某天后的详情）

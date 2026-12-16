@@ -1728,6 +1728,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lunar-lite"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3df8d25001383760c37656895235107ab100d836f7415309192b31a4f1bafaea"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3294,6 +3303,7 @@ name = "tododesktop"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "lunar-lite",
  "rusqlite",
  "serde",
  "serde_json",

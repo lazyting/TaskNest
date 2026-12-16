@@ -7,6 +7,7 @@ import { isoToLocalDate, isoToLocalTime, todayStr } from '@/utils/format'
 import { defaultRuleFor, ruleToText, validateRepeatValue } from '@/utils/repeat'
 import { errorMessage, toast } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
+import DateInput from './DateInput.vue'
 import RepeatSelector from './RepeatSelector.vue'
 
 const props = withDefaults(
@@ -241,15 +242,13 @@ async function submit() {
 
             <div class="field-row">
               <div class="field">
-                <label class="field-label" for="task-date">
+                <span class="field-label">
                   {{ isRepeatMode ? '开始日期' : '计划日期' }} <span class="required">*</span>
-                </label>
-                <input
-                  id="task-date"
+                </span>
+                <DateInput
                   v-model="planDate"
-                  class="input"
-                  type="date"
                   :disabled="isEditRepeat"
+                  :aria-label="isRepeatMode ? '开始日期' : '计划日期'"
                 />
               </div>
 
@@ -263,8 +262,8 @@ async function submit() {
             <template v-if="!isRepeatMode && !isEditRepeat">
               <div class="field-row">
                 <div class="field">
-                  <label class="field-label" for="task-due-date">截止日期</label>
-                  <input id="task-due-date" v-model="dueDate" class="input" type="date" />
+                  <span class="field-label">截止日期</span>
+                  <DateInput v-model="dueDate" aria-label="截止日期" />
                 </div>
                 <div class="field">
                   <label class="field-label" for="task-due-time">截止时间</label>
@@ -303,8 +302,8 @@ async function submit() {
                   <p class="field-hint">留空时以当天 23:59:59 作为默认截止基准（界面标记为「默认截止」）。</p>
                 </div>
                 <div class="field">
-                  <label class="field-label" for="task-end-date">结束日期</label>
-                  <input id="task-end-date" v-model="endDate" class="input" type="date" />
+                  <span class="field-label">结束日期</span>
+                  <DateInput v-model="endDate" aria-label="结束日期" />
                   <p class="field-hint">留空表示长期重复执行。</p>
                 </div>
               </div>

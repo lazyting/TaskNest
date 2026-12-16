@@ -6,10 +6,21 @@ import {
   REPEAT_NONE,
   REPEAT_WEEKLY,
   REPEAT_YEARLY,
+  type CalendarKind,
   type RepeatRule,
   type RepeatValue,
+  type YearlyDate,
 } from '@/types/task'
-import { daysInMonth, ruleToText } from '@/utils/repeat'
+import {
+  LUNAR_DAY_NAMES,
+  LUNAR_MONTH_NAMES,
+  MAX_MONTHLY_DAYS,
+  MAX_YEARLY_DATES,
+  daysInMonth,
+  nextYearlyEntry,
+  ruleToText,
+} from '@/utils/repeat'
+import AppIcon from './AppIcon.vue'
 
 const props = withDefaults(defineProps<{ modelValue: RepeatValue; disabled?: boolean; allowNone?: boolean }>(), {
   disabled: false,
@@ -38,11 +49,8 @@ const WEEKDAY_OPTIONS = [
 ]
 
 const rule = computed(() => props.modelValue.rule)
-const yearlyDayCount = computed(() => {
-  const r = rule.value
-  if (r && r.type === 'yearly') return daysInMonth(r.month, 2024)
-  return 31
-})
+const monthlyDays = computed(() => (rule.value && rule.value.type === 'monthly' ? rule.value.days : []))
+const yearlyDates = computed(() => (rule.value && rule.value.type === 'yearly' ? rule.value.dates : []))
 
 function defaultRuleFor(type: number): RepeatRule | null {
   const now = new Date()
@@ -54,9 +62,9 @@ function defaultRuleFor(type: number): RepeatRule | null {
       return { type: 'weekly', weekdays: [weekday] }
     }
     case REPEAT_MONTHLY:
-      return { type: 'monthly', day: now.getDate() }
+      return { type: 'monthly', days: [now.getDate()] }
     case REPEAT_YEARLY:
-      return { type: 'yearly', month: now.getMonth() + 1, day: now.getDate() }
+      return { type: 'yearly', dates: [{ month: now.getMonth() + 1, day: now.getDate(), calendar: 'solar' }] }
     default:
       return null
   }
@@ -73,28 +81,88 @@ function toggleWeekday(day: number) {
   const set = new Set(r.weekdays)
   if (set.has(day)) set.delete(day)
   else set.add(day)
-  emit('update:modelValue', { repeatType: REPEAT_WEEKLY, rule: { type: 'weekly', weekdays: [...set].sort((a, b) => a - b) } })
+  emit('update:modelValue', {
+    repeatType: REPEAT_WEEKLY,
+    rule: { type: 'weekly', weekdays: [...set].sort((a, b) => a - b) },
+  })
 }
 
-function setMonthlyDay(e: Event) {
+// ---------------- 每月（支持多条，最多 5 条） ----------------
+
+function emitMonthly(days: number[]) {
+  emit('update:modelValue', { repeatType: REPEAT_MONTHLY, rule: { type: 'monthly', days } })
+}
+
+function setMonthlyDay(index: number, e: Event) {
   const day = Number((e.target as HTMLSelectElement).value)
-  emit('update:modelValue', { repeatType: REPEAT_MONTHLY, rule: { type: 'monthly', day } })
+  const days = [...monthlyDays.value]
+  days[index] = day
+  emitMonthly(days)
 }
 
-function setYearlyMonth(e: Event) {
+function addMonthlyDay() {
+  if (props.disabled || monthlyDays.value.length >= MAX_MONTHLY_DAYS) return
+  const used = new Set(monthlyDays.value)
+  let candidate = new Date().getDate()
+  for (let i = 0; i < 31; i++) {
+    if (!used.has(candidate)) break
+    candidate = (candidate % 31) + 1
+  }
+  emitMonthly([...monthlyDays.value, candidate])
+}
+
+function removeMonthlyDay(index: number) {
+  if (props.disabled || monthlyDays.value.length <= 1) return
+  emitMonthly(monthlyDays.value.filter((_, i) => i !== index))
+}
+
+// ---------------- 每年（支持多条，最多 5 条，公历 / 农历） ----------------
+
+function emitYearly(dates: YearlyDate[]) {
+  emit('update:modelValue', { repeatType: REPEAT_YEARLY, rule: { type: 'yearly', dates } })
+}
+
+function updateYearly(index: number, patch: Partial<YearlyDate>) {
+  emitYearly(yearlyDates.value.map((item, i) => (i === index ? { ...item, ...patch } : item)))
+}
+
+function setYearlyCalendar(index: number, e: Event) {
+  const calendar = (e.target as HTMLSelectElement).value as CalendarKind
+  const item = yearlyDates.value[index]
+  const maxDay = calendar === 'lunar' ? 30 : daysInMonth(item.month, 2024)
+  updateYearly(index, { calendar, day: Math.min(item.day, maxDay) })
+}
+
+function setYearlyMonth(index: number, e: Event) {
   const month = Number((e.target as HTMLSelectElement).value)
-  const r = rule.value
-  let day = r && r.type === 'yearly' ? r.day : 1
-  const maxDay = daysInMonth(month, 2024)
-  if (day > maxDay) day = maxDay
-  emit('update:modelValue', { repeatType: REPEAT_YEARLY, rule: { type: 'yearly', month, day } })
+  const item = yearlyDates.value[index]
+  const maxDay = item.calendar === 'lunar' ? 30 : daysInMonth(month, 2024)
+  updateYearly(index, { month, day: Math.min(item.day, maxDay) })
 }
 
-function setYearlyDay(e: Event) {
-  const r = rule.value
-  if (!r || r.type !== 'yearly') return
-  const day = Number((e.target as HTMLSelectElement).value)
-  emit('update:modelValue', { repeatType: REPEAT_YEARLY, rule: { type: 'yearly', month: r.month, day } })
+function setYearlyDay(index: number, e: Event) {
+  updateYearly(index, { day: Number((e.target as HTMLSelectElement).value) })
+}
+
+function addYearlyDate() {
+  if (props.disabled || yearlyDates.value.length >= MAX_YEARLY_DATES) return
+  emitYearly([...yearlyDates.value, nextYearlyEntry(yearlyDates.value)])
+}
+
+function removeYearlyDate(index: number) {
+  if (props.disabled || yearlyDates.value.length <= 1) return
+  emitYearly(yearlyDates.value.filter((_, i) => i !== index))
+}
+
+function monthOptions(calendar: CalendarKind) {
+  if (calendar === 'lunar') return LUNAR_MONTH_NAMES.map((label, i) => ({ value: i + 1, label }))
+  return Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: `${i + 1} 月` }))
+}
+
+function dayOptions(item: YearlyDate) {
+  if (item.calendar === 'lunar') return LUNAR_DAY_NAMES.map((label, i) => ({ value: i + 1, label }))
+  const max = daysInMonth(item.month, 2024)
+  return Array.from({ length: max }, (_, i) => ({ value: i + 1, label: `${i + 1} 日` }))
 }
 </script>
 
@@ -116,6 +184,7 @@ function setYearlyDay(e: Event) {
       </button>
     </div>
 
+    <!-- 每周：多选星期 -->
     <div v-if="rule && rule.type === 'weekly'" class="repeat-detail">
       <span class="detail-label">每周重复日（可多选）</span>
       <div class="weekday-row">
@@ -135,23 +204,101 @@ function setYearlyDay(e: Event) {
       <p v-if="rule.weekdays.length === 0" class="field-hint warn">请至少选择一天</p>
     </div>
 
-    <div v-else-if="rule && rule.type === 'monthly'" class="repeat-detail inline">
-      <span class="detail-label">每月</span>
-      <select class="input select-sm" :value="rule.day" :disabled="disabled" aria-label="每月日期" @change="setMonthlyDay">
-        <option v-for="d in 31" :key="d" :value="d">{{ d }} 日</option>
-      </select>
-      <span v-if="rule.day >= 29" class="inline-hint">当月没有 {{ rule.day }} 日时，按当月最后一天执行</span>
+    <!-- 每月：支持多个日期，最多 5 条 -->
+    <div v-else-if="rule && rule.type === 'monthly'" class="repeat-detail">
+      <span class="detail-label">每月重复日期（最多 {{ MAX_MONTHLY_DAYS }} 条）</span>
+      <div class="entry-list">
+        <div v-for="(day, idx) in monthlyDays" :key="idx" class="entry-row">
+          <span class="entry-prefix">每月</span>
+          <select
+            class="input select-sm"
+            :value="day"
+            :disabled="disabled"
+            :aria-label="`每月日期 ${idx + 1}`"
+            @change="setMonthlyDay(idx, $event)"
+          >
+            <option v-for="d in 31" :key="d" :value="d">{{ d }} 日</option>
+          </select>
+          <button
+            class="icon-btn entry-remove"
+            type="button"
+            title="移除该日期"
+            :disabled="disabled || monthlyDays.length <= 1"
+            @click="removeMonthlyDay(idx)"
+          >
+            <AppIcon name="x" :size="14" />
+          </button>
+        </div>
+      </div>
+      <button
+        class="btn btn-ghost btn-sm add-entry"
+        type="button"
+        :disabled="disabled || monthlyDays.length >= MAX_MONTHLY_DAYS"
+        @click="addMonthlyDay"
+      >
+        <AppIcon name="plus" :size="14" />添加日期（{{ monthlyDays.length }}/{{ MAX_MONTHLY_DAYS }}）
+      </button>
+      <p v-if="monthlyDays.some((d) => d >= 29)" class="field-hint">当月没有所选日期时，按当月最后一天执行。</p>
     </div>
 
-    <div v-else-if="rule && rule.type === 'yearly'" class="repeat-detail inline">
-      <span class="detail-label">每年</span>
-      <select class="input select-sm" :value="rule.month" :disabled="disabled" aria-label="月份" @change="setYearlyMonth">
-        <option v-for="m in 12" :key="m" :value="m">{{ m }} 月</option>
-      </select>
-      <select class="input select-sm" :value="rule.day" :disabled="disabled" aria-label="日期" @change="setYearlyDay">
-        <option v-for="d in yearlyDayCount" :key="d" :value="d">{{ d }} 日</option>
-      </select>
-      <span v-if="rule.month === 2 && rule.day === 29" class="inline-hint">非闰年按 2 月 28 日执行</span>
+    <!-- 每年：支持多条，最多 5 条，每条可选公历或农历 -->
+    <div v-else-if="rule && rule.type === 'yearly'" class="repeat-detail">
+      <span class="detail-label">每年重复日期（最多 {{ MAX_YEARLY_DATES }} 条，支持公历 / 农历）</span>
+      <div class="entry-list">
+        <div v-for="(item, idx) in yearlyDates" :key="idx" class="entry-row">
+          <select
+            class="input select-sm select-calendar"
+            :value="item.calendar"
+            :disabled="disabled"
+            :aria-label="`日期 ${idx + 1} 历法`"
+            @change="setYearlyCalendar(idx, $event)"
+          >
+            <option value="solar">公历</option>
+            <option value="lunar">农历</option>
+          </select>
+          <select
+            class="input select-sm"
+            :value="item.month"
+            :disabled="disabled"
+            :aria-label="`日期 ${idx + 1} 月份`"
+            @change="setYearlyMonth(idx, $event)"
+          >
+            <option v-for="opt in monthOptions(item.calendar)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+          <select
+            class="input select-sm"
+            :value="item.day"
+            :disabled="disabled"
+            :aria-label="`日期 ${idx + 1} 日`"
+            @change="setYearlyDay(idx, $event)"
+          >
+            <option v-for="opt in dayOptions(item)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+          <button
+            class="icon-btn entry-remove"
+            type="button"
+            title="移除该日期"
+            :disabled="disabled || yearlyDates.length <= 1"
+            @click="removeYearlyDate(idx)"
+          >
+            <AppIcon name="x" :size="14" />
+          </button>
+        </div>
+      </div>
+      <button
+        class="btn btn-ghost btn-sm add-entry"
+        type="button"
+        :disabled="disabled || yearlyDates.length >= MAX_YEARLY_DATES"
+        @click="addYearlyDate"
+      >
+        <AppIcon name="plus" :size="14" />添加日期（{{ yearlyDates.length }}/{{ MAX_YEARLY_DATES }}）
+      </button>
+      <p v-if="yearlyDates.some((d) => d.calendar === 'solar' && d.month === 2 && d.day === 29)" class="field-hint">
+        2 月 29 日在非闰年按 2 月 28 日执行。
+      </p>
+      <p v-if="yearlyDates.some((d) => d.calendar === 'lunar')" class="field-hint">
+        农历日期按非闰月匹配；农历三十在小月（29 天）时按当月最后一天执行。
+      </p>
     </div>
 
     <p v-if="rule" class="rule-preview">重复规则：{{ ruleToText(rule) }}</p>
@@ -172,12 +319,6 @@ function setYearlyDay(e: Event) {
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
   border: 1px solid var(--border);
-}
-.repeat-detail.inline {
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 .detail-label {
   font-size: 12.5px;
@@ -212,15 +353,37 @@ function setYearlyDay(e: Event) {
   border-color: var(--accent);
   color: var(--accent-contrast);
 }
+.entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.entry-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.entry-prefix {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  min-width: 28px;
+}
+.entry-remove {
+  width: 28px;
+  height: 28px;
+}
+.add-entry {
+  align-self: flex-start;
+}
 .select-sm {
   width: auto;
   height: 32px;
   padding: 0 8px;
   font-size: 13px;
 }
-.inline-hint {
-  font-size: 12px;
-  color: var(--text-muted);
+.select-calendar {
+  min-width: 64px;
 }
 .rule-preview {
   font-size: 12px;

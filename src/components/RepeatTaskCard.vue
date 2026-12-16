@@ -4,7 +4,7 @@ import type { RepeatStatistics, TaskSummary } from '@/types/task'
 import { STATUS_DONE, STATUS_TODO } from '@/types/task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
-import { formatPercent, statusLabel } from '@/utils/format'
+import { formatDateCN, formatPercent, statusLabel } from '@/utils/format'
 import { toneOfStatus } from '@/utils/overdue'
 import { toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
@@ -79,9 +79,9 @@ function togglePause() {
       <p v-if="task.description" class="repeat-desc">{{ task.description }}</p>
 
       <div class="repeat-meta">
-        <span class="meta-chip"><AppIcon name="calendar" :size="11" />开始 {{ task.startDate }}</span>
+        <span class="meta-chip"><AppIcon name="calendar" :size="11" />开始 {{ formatDateCN(task.startDate, false) }}</span>
         <span class="meta-chip"><AppIcon name="clock" :size="11" />{{ dueText() }}</span>
-        <span v-if="task.endDate" class="meta-chip"><AppIcon name="flag" :size="11" />结束 {{ task.endDate }}</span>
+        <span v-if="task.endDate" class="meta-chip"><AppIcon name="flag" :size="11" />结束 {{ formatDateCN(task.endDate, false) }}</span>
         <span class="meta-chip"><AppIcon name="chart" :size="11" />共 {{ summary.total }} 次 · 已完成 {{ summary.done }} 次</span>
       </div>
 

@@ -77,6 +77,10 @@ pub struct DaySummary {
     pub done: i64,
     pub pending: i64,
     pub cancelled: i64,
+    /// 日历格显示的农历文本：初一显示月名（正月/闰四月），其余显示日名（初二…三十）
+    pub lunar_text: String,
+    /// 完整农历日期，例如「正月初一」
+    pub lunar_full: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

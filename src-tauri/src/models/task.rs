@@ -16,19 +16,52 @@ pub const REPEAT_YEARLY: i64 = 4;
 /// 读取 tasks 表时统一使用的列清单（列名与 `task_from_row` 对应）
 pub const TASK_SELECT_COLUMNS: &str = "id, title, description, task_type, repeat_type, repeat_rule, start_date, end_date, plan_time, due_at, default_due_time, is_active, last_generated_date, paused_at, created_at, updated_at, due_date, due_time, due_is_default";
 
-/// 周期规则（与设计文档 11.5 的 JSON 示例一一对应）
+/// 每年重复条目的历法类型：公历或农历
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum CalendarKind {
+    Solar,
+    Lunar,
+}
+
+impl Default for CalendarKind {
+    fn default() -> Self {
+        CalendarKind::Solar
+    }
+}
+
+/// 每年重复的一条日期（公历：month 1..=12 / day 按公历月份；农历：month 1..=12 正月..十二月 / day 1..=30）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct YearlyDate {
+    pub month: u32,
+    pub day: u32,
+    /// 历法：solar 公历（默认）/ lunar 农历
+    #[serde(default)]
+    pub calendar: CalendarKind,
+}
+
+/// 每月最多支持的日期条数
+pub const MAX_MONTHLY_DAYS: usize = 5;
+/// 每年最多支持的日期条数
+pub const MAX_YEARLY_DATES: usize = 5;
+
+/// 周期规则（与前端 RepeatRule 一一对应）
 /// - weekly: weekdays 取 1=周一 … 7=周日
+/// - monthly: days 为 1..=31 的日期列表（最多 5 条），当月不存在该日期时按当月最后一天执行
+/// - yearly: dates 为每年日期列表（最多 5 条），每条可选择公历或农历；农历按非闰月匹配，
+///   农历三十在小月（29 天）按当月最后一天执行
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum RepeatRule {
     Daily,
     Weekly { weekdays: Vec<u8> },
-    Monthly { day: u8 },
-    Yearly { month: u32, day: u32 },
+    Monthly { days: Vec<u8> },
+    Yearly { dates: Vec<YearlyDate> },
 }
 
 impl RepeatRule {
-    /// 校验规则取值范围
+    /// 校验规则取值范围与数量限制
     pub fn validate(&self) -> AppResult<()> {
         match self {
             RepeatRule::Daily => Ok(()),
@@ -41,19 +74,49 @@ impl RepeatRule {
                 }
                 Ok(())
             }
-            RepeatRule::Monthly { day } => {
-                if !(1..=31).contains(day) {
+            RepeatRule::Monthly { days } => {
+                if days.is_empty() {
+                    return Err(AppError::Validation("每月重复至少需要选择一天".into()));
+                }
+                if days.len() > MAX_MONTHLY_DAYS {
+                    return Err(AppError::Validation(format!(
+                        "每月最多支持 {MAX_MONTHLY_DAYS} 个日期"
+                    )));
+                }
+                if days.iter().any(|d| !(1..=31).contains(d)) {
                     return Err(AppError::Validation("每月重复日期必须在 1 到 31 之间".into()));
                 }
                 Ok(())
             }
-            RepeatRule::Yearly { month, day } => {
-                if !(1..=12).contains(month) {
-                    return Err(AppError::Validation("月份必须在 1 到 12 之间".into()));
+            RepeatRule::Yearly { dates } => {
+                if dates.is_empty() {
+                    return Err(AppError::Validation("每年重复至少需要选择一条日期".into()));
                 }
-                let max_day = max_days_for_month(*month);
-                if *day < 1 || *day > max_day {
-                    return Err(AppError::Validation(format!("{month} 月没有 {day} 日")));
+                if dates.len() > MAX_YEARLY_DATES {
+                    return Err(AppError::Validation(format!(
+                        "每年最多支持 {MAX_YEARLY_DATES} 条日期"
+                    )));
+                }
+                for date in dates {
+                    if !(1..=12).contains(&date.month) {
+                        return Err(AppError::Validation("月份必须在 1 到 12 之间".into()));
+                    }
+                    match date.calendar {
+                        CalendarKind::Solar => {
+                            let max_day = max_days_for_month(date.month);
+                            if date.day < 1 || date.day > max_day {
+                                return Err(AppError::Validation(format!(
+                                    "{} 月没有 {} 日",
+                                    date.month, date.day
+                                )));
+                            }
+                        }
+                        CalendarKind::Lunar => {
+                            if !(1..=30).contains(&date.day) {
+                                return Err(AppError::Validation("农历日期必须在 1 到 30 之间".into()));
+                            }
+                        }
+                    }
                 }
                 Ok(())
             }
@@ -70,7 +133,7 @@ impl RepeatRule {
         }
     }
 
-    /// 规整规则：星期去重并升序排列
+    /// 规整规则：星期去重并升序；每月日期去重并升序；每年日期去重（保持录入顺序）
     pub fn normalized(self) -> Self {
         match self {
             RepeatRule::Weekly { weekdays } => {
@@ -79,12 +142,27 @@ impl RepeatRule {
                 days.dedup();
                 RepeatRule::Weekly { weekdays: days }
             }
+            RepeatRule::Monthly { days } => {
+                let mut days = days;
+                days.sort_unstable();
+                days.dedup();
+                RepeatRule::Monthly { days }
+            }
+            RepeatRule::Yearly { dates } => {
+                let mut unique: Vec<YearlyDate> = Vec::new();
+                for date in dates {
+                    if !unique.contains(&date) {
+                        unique.push(date);
+                    }
+                }
+                RepeatRule::Yearly { dates: unique }
+            }
             other => other,
         }
     }
 }
 
-///  yearly 规则中每个月允许的最大日期（2 月允许 29 日）
+/// yearly 规则中每个月允许的最大日期（公历，2 月允许 29 日）
 fn max_days_for_month(month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -124,7 +202,7 @@ pub struct Task {
 }
 
 impl Task {
-    /// 重复规则的中文描述，例如「每天」「每周一、三、五」「每月 15 日」
+    /// 重复规则的中文描述，例如「每天」「每周一、三、五」「每月 1 日、15 日」「每年 1 月 1 日、农历正月初一」
     pub fn rule_text(&self) -> String {
         match &self.repeat_rule {
             Some(RepeatRule::Daily) => "每天".to_string(),
@@ -140,8 +218,24 @@ impl Task {
                     format!("每周{}", list.join("、"))
                 }
             }
-            Some(RepeatRule::Monthly { day }) => format!("每月 {day} 日"),
-            Some(RepeatRule::Yearly { month, day }) => format!("每年 {month} 月 {day} 日"),
+            Some(RepeatRule::Monthly { days }) => {
+                let list: Vec<String> = days.iter().map(|d| format!("{d} 日")).collect();
+                format!("每月 {}", list.join("、"))
+            }
+            Some(RepeatRule::Yearly { dates }) => {
+                let list: Vec<String> = dates
+                    .iter()
+                    .map(|item| match item.calendar {
+                        CalendarKind::Solar => format!("{} 月 {} 日", item.month, item.day),
+                        CalendarKind::Lunar => format!(
+                            "农历{}{}",
+                            crate::services::lunar_service::lunar_month_name(item.month),
+                            crate::services::lunar_service::lunar_day_name(item.day)
+                        ),
+                    })
+                    .collect();
+                format!("每年 {}", list.join("、"))
+            }
             None => "不重复".to_string(),
         }
     }
