@@ -66,25 +66,35 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open_main" => {
-                if let Err(e) = open_main_internal(app) {
-                    eprintln!("打开主窗口失败: {e}");
-                }
+                let app = app.clone();
+                // 托盘事件在主线程派发，创建/显示窗口放到后台线程执行，避免阻塞事件循环
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = open_main_internal(&app) {
+                        eprintln!("打开主窗口失败: {e}");
+                    }
+                });
             }
             "show_widget" => {
-                if let Err(e) = open_widget_internal(app) {
-                    eprintln!("显示桌面组件失败: {e}");
-                }
-                if let Ok(settings) = load_settings_for_events(app) {
-                    emit_settings_events(app, &settings);
-                }
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = open_widget_internal(&app) {
+                        eprintln!("显示桌面组件失败: {e}");
+                    }
+                    if let Ok(settings) = load_settings_for_events(&app) {
+                        emit_settings_events(&app, &settings);
+                    }
+                });
             }
             "hide_widget" => {
-                if let Err(e) = hide_widget_internal(app) {
-                    eprintln!("隐藏桌面组件失败: {e}");
-                }
-                if let Ok(settings) = load_settings_for_events(app) {
-                    emit_settings_events(app, &settings);
-                }
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = hide_widget_internal(&app) {
+                        eprintln!("隐藏桌面组件失败: {e}");
+                    }
+                    if let Ok(settings) = load_settings_for_events(&app) {
+                        emit_settings_events(&app, &settings);
+                    }
+                });
             }
             "toggle_lock" => {
                 if let Err(e) = commands::window_commands::toggle_lock(app) {
@@ -103,10 +113,12 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                let app = tray.app_handle();
-                if let Err(e) = open_main_internal(app) {
-                    eprintln!("打开主窗口失败: {e}");
-                }
+                let app = tray.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = open_main_internal(&app) {
+                        eprintln!("打开主窗口失败: {e}");
+                    }
+                });
             }
         });
 

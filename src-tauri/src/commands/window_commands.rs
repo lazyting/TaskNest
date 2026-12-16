@@ -89,7 +89,7 @@ pub fn open_main_internal(app: &AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn open_widget(app: AppHandle) -> AppResult<()> {
+pub async fn open_widget(app: AppHandle) -> AppResult<()> {
     open_widget_internal(&app)?;
     if let Ok(settings) = load_from_app(&app) {
         emit_settings_events(&app, &settings);
@@ -98,7 +98,7 @@ pub fn open_widget(app: AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn hide_widget(app: AppHandle) -> AppResult<()> {
+pub async fn hide_widget(app: AppHandle) -> AppResult<()> {
     hide_widget_internal(&app)?;
     if let Ok(settings) = load_from_app(&app) {
         emit_settings_events(&app, &settings);
@@ -107,7 +107,7 @@ pub fn hide_widget(app: AppHandle) -> AppResult<()> {
 }
 
 #[tauri::command]
-pub fn open_main_window(app: AppHandle) -> AppResult<()> {
+pub async fn open_main_window(app: AppHandle) -> AppResult<()> {
     open_main_internal(&app)
 }
 
@@ -117,7 +117,7 @@ pub fn open_main_window(app: AppHandle) -> AppResult<()> {
 
 /// 设置窗口置顶（默认作用于悬浮组件窗口），并持久化 always_on_top 设置
 #[tauri::command]
-pub fn set_window_top(
+pub async fn set_window_top(
     app: AppHandle,
     state: State<'_, AppState>,
     window_label: Option<String>,
@@ -138,7 +138,7 @@ pub fn set_window_top(
 
 /// 设置窗口尺寸并保存悬浮组件尺寸（仅在尺寸确实发生变化时才调整窗口，避免事件回环）
 #[tauri::command]
-pub fn set_window_size(
+pub async fn set_window_size(
     app: AppHandle,
     state: State<'_, AppState>,
     window_label: String,
@@ -169,7 +169,7 @@ pub fn set_window_size(
 
 /// 设置窗口位置并保存悬浮组件坐标（仅在位置确实发生变化时才移动窗口，避免事件回环）
 #[tauri::command]
-pub fn set_window_position(
+pub async fn set_window_position(
     app: AppHandle,
     state: State<'_, AppState>,
     window_label: String,
@@ -200,7 +200,7 @@ pub fn set_window_position(
 
 /// 设置透明度（20% ~ 100%）：校验并持久化，前端通过 CSS 变量作用于背景
 #[tauri::command]
-pub fn set_window_opacity(
+pub async fn set_window_opacity(
     app: AppHandle,
     state: State<'_, AppState>,
     opacity: f64,
@@ -219,7 +219,7 @@ pub fn set_window_opacity(
 
 /// 设置锁定状态：由后端统一管理并同步到两个窗口；锁定后业务命令会拒绝写操作
 #[tauri::command]
-pub fn set_locked(
+pub async fn set_locked(
     app: AppHandle,
     state: State<'_, AppState>,
     locked: bool,

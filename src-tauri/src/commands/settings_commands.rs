@@ -28,7 +28,7 @@ pub fn get_app_settings(app: AppHandle, state: State<'_, AppState>) -> AppResult
 
 /// 保存设置（局部更新）
 #[tauri::command]
-pub fn save_app_settings(
+pub async fn save_app_settings(
     app: AppHandle,
     state: State<'_, AppState>,
     patch: SettingsPatch,
@@ -44,13 +44,13 @@ pub fn save_app_settings(
 
 /// 手动备份数据库
 #[tauri::command]
-pub fn backup_database(state: State<'_, AppState>) -> AppResult<BackupInfo> {
+pub async fn backup_database(state: State<'_, AppState>) -> AppResult<BackupInfo> {
     settings_service::create_backup(&state)
 }
 
 /// 从备份文件恢复数据库（覆盖当前全部任务、记录与设置）
 #[tauri::command]
-pub fn restore_database(
+pub async fn restore_database(
     app: AppHandle,
     state: State<'_, AppState>,
     backup_path: String,
