@@ -219,6 +219,7 @@ window:open-main  window:close-main
 ## 当前验证状态
 
 - ✅ `pnpm typecheck`（vue-tsc）与 `pnpm build` 已通过。
-- ⚠️ 生成环境的机器上未安装 Rust 工具链与 MSVC 构建工具，**Rust 后端尚未在本地编译运行**；首次在有 Rust 环境的机器上执行 `pnpm tauri dev` 时如遇到编译问题需按提示修正（例如 Tauri / rusqlite 小版本 API 差异）。
-- 跨平台窗口透明、置顶、托盘等行为需在 Windows 与 macOS 上分别实测。
+- ✅ Rust 后端已在 Windows 上完成编译，并通过 `pnpm tauri dev` 成功启动：主窗口正常渲染，数据库 `%APPDATA%/TodoDesktop/todo.db` 自动创建。
+- 说明：本次验证使用 `stable-x86_64-pc-windows-gnu` 工具链 + MinGW-w64（WinLibs）链接；`Cargo.toml` 中 `crate-type` 取 `["staticlib", "rlib"]`（不含 `cdylib`），以避免 GNU ld 的 "export ordinal too large" 问题，MSVC 工具链同样适用。
+- 跨平台窗口透明、置顶、托盘、开机启动等行为需在 Windows 与 macOS 上分别实测。
 - macOS 正式分发需要 Apple Developer 签名与公证，Windows 正式发布建议代码签名。

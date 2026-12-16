@@ -295,7 +295,7 @@ pub fn restore_from_backup(state: &AppState, backup_path: &str) -> AppResult<App
     // 使用 SQLite Online Backup API 把备份内容复制到当前连接，无需关闭应用
     {
         let dst: &mut Connection = &mut guard;
-        let mut backup = rusqlite::backup::Backup::new(&source, dst)?;
+        let backup = rusqlite::backup::Backup::new(&source, dst)?;
         backup.run_to_completion(100, Duration::from_millis(10), None)?;
     }
     drop(source);

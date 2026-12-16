@@ -7,7 +7,9 @@ edition = "2021"
 
 [lib]
 name = "tododesktop_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# 桌面端只需要 rlib（供 main.rs 链接）与 staticlib；
+# 不包含 cdylib，避免 Windows GNU 工具链链接时导出序号超出上限的问题
+crate-type = ["staticlib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
