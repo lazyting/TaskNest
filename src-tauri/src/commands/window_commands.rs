@@ -11,6 +11,21 @@ const MAIN_LABEL: &str = "main";
 const WIDGET_MIN_WIDTH: f64 = 260.0;
 const WIDGET_MIN_HEIGHT: f64 = 300.0;
 
+/// WebView2 浏览器参数（Windows），在保留 Tauri 默认禁用项的基础上降低内存占用：
+/// - renderer-process-limit / process-per-site：两个窗口共用同一个渲染进程
+/// - disable-gpu：不启动独立 GPU 进程（本应用是轻量 2D 界面，软件渲染足够）
+/// - js-flags：限制 V8 堆上限
+/// - disable-background-networking 等：关闭后台网络/更新组件（本应用完全离线）
+pub const WEBVIEW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --renderer-process-limit=1 --process-per-site --disable-gpu --js-flags=--max-old-space-size=64 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-first-run";
+
+fn browser_args() -> String {
+    let mut args = WEBVIEW_BROWSER_ARGS.to_string();
+    // 调试构建（tauri dev）下开放 WebView2 远程调试端口，便于自动化验证；release 不包含
+    #[cfg(debug_assertions)]
+    args.push_str(" --remote-debugging-port=9222");
+    args
+}
+
 fn load_from_app(app: &AppHandle) -> AppResult<AppSettings> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
@@ -44,7 +59,8 @@ pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
             .transparent(true)
             .always_on_top(settings.always_on_top)
             .skip_taskbar(true)
-            .resizable(true);
+            .resizable(true)
+            .additional_browser_args(&browser_args());
         // Windows 透明窗口：使用 WS_EX_NOREDIRECTIONBITMAP 避免白色底与白屏闪烁
         #[cfg(windows)]
         {
@@ -61,7 +77,34 @@ pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
     Ok(())
 }
 
-/// 隐藏悬浮组件窗口（仅隐藏，不销毁，可从托盘或主窗口重新显示）
+/// 销毁前保存悬浮组件当前的位置与尺寸，下次显示重建时恢复
+fn save_widget_geometry(app: &AppHandle, window: &tauri::WebviewWindow) -> AppResult<()> {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let size = window
+        .inner_size()
+        .ok()
+        .map(|s| (s.width as f64 / scale, s.height as f64 / scale))
+        .filter(|(w, h)| *w >= 200.0 && *h >= 200.0);
+    let position = window
+        .outer_position()
+        .ok()
+        .map(|p| (p.x as f64 / scale, p.y as f64 / scale));
+
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    if let Some((w, h)) = size {
+        settings_service::set_raw(&conn, "window_width", &format!("{w:.1}"))?;
+        settings_service::set_raw(&conn, "window_height", &format!("{h:.1}"))?;
+    }
+    if let Some((x, y)) = position {
+        settings_service::set_raw(&conn, "window_x", &format!("{x:.1}"))?;
+        settings_service::set_raw(&conn, "window_y", &format!("{y:.1}"))?;
+    }
+    Ok(())
+}
+
+/// 隐藏悬浮组件：保存位置尺寸后销毁窗口与其 WebView，释放内存；
+/// 再次显示时由 open_widget_internal 重新创建并恢复位置尺寸
 pub fn hide_widget_internal(app: &AppHandle) -> AppResult<()> {
     {
         let state = app.state::<AppState>();
@@ -69,7 +112,8 @@ pub fn hide_widget_internal(app: &AppHandle) -> AppResult<()> {
         settings_service::set_raw(&conn, "widget_enabled", "false")?;
     }
     if let Some(window) = app.get_webview_window(WIDGET_LABEL) {
-        window.hide()?;
+        let _ = save_widget_geometry(app, &window);
+        window.destroy()?;
     }
     Ok(())
 }
@@ -86,6 +130,7 @@ pub fn open_main_internal(app: &AppHandle) -> AppResult<()> {
             .inner_size(1080.0, 760.0)
             .min_inner_size(880.0, 600.0)
             .center()
+            .additional_browser_args(&browser_args())
             .build()?;
         let _ = window.set_focus();
     }

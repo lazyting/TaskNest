@@ -136,7 +136,7 @@ fn load_settings_for_events(app: &tauri::AppHandle) -> AppResult<models::setting
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -162,7 +162,10 @@ pub fn run() {
             // 3. 系统托盘
             setup_tray(&handle)?;
 
-            // 4. 若上次退出时桌面组件处于显示状态，则启动后自动恢复悬浮组件
+            // 4. 创建主窗口（由 Rust 统一创建，保证 WebView2 使用同一组浏览器参数）
+            open_main_internal(&handle)?;
+
+            // 5. 若上次退出时桌面组件处于显示状态，则启动后自动恢复悬浮组件
             let should_show_widget = {
                 let state = app.state::<AppState>();
                 let conn = state.conn()?;
@@ -173,17 +176,21 @@ pub fn run() {
                     eprintln!("启动桌面组件失败: {e}");
                 }
             }
-
-            let _ = app.emit("window:open-main", ());
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
-                    // 关闭主窗口仅隐藏，不退出应用；桌面悬浮组件继续运行
+                    // 关闭主窗口：不退出程序，而是销毁主窗口的 WebView 释放内存；
+                    // 再次打开时重新创建。窗口全部销毁时由 ExitRequested 拦截保持托盘常驻
                     api.prevent_close();
-                    let _ = window.hide();
-                    let _ = window.emit("window:close-main", ());
+                    let app = window.app_handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.destroy();
+                        }
+                        let _ = app.emit("window:close-main", ());
+                    });
                 }
             }
         })
@@ -223,6 +230,16 @@ pub fn run() {
             set_window_opacity,
             set_locked,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|_app_handle, event| {
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            // code 为 None：所有窗口都已销毁（关闭主窗口 / 隐藏悬浮组件），保持托盘常驻；
+            // code 为 Some：来自 app.exit(code)（托盘或设置页"退出程序"），正常退出
+            if code.is_none() {
+                api.prevent_exit();
+            }
+        }
+    });
 }

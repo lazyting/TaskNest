@@ -12,18 +12,7 @@
   },
   "app": {
     "macOSPrivateApi": true,
-    "windows": [
-      {
-        "label": "main",
-        "title": "待办清单",
-        "width": 1080,
-        "height": 760,
-        "minWidth": 880,
-        "minHeight": 600,
-        "center": true,
-        "resizable": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }
