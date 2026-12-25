@@ -304,7 +304,7 @@ async function submit() {
                 <div class="field">
                   <span class="field-label">结束日期</span>
                   <DateInput v-model="endDate" aria-label="结束日期" />
-                  <p class="field-hint">留空表示长期重复执行。</p>
+                  <p class="field-hint">留空表示长期重复执行；结束日期当天仍会执行（含当天）。</p>
                 </div>
               </div>
             </template>

@@ -144,6 +144,7 @@ async function confirmDelete() {
       </div>
       <TaskList
         :items="store.todayItems"
+        show-date
         show-history
         empty-icon="today"
         empty-text="今天还没有任务，点击右上角「新建待办」开始吧"

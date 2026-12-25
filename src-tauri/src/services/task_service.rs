@@ -1,4 +1,4 @@
-use chrono::{Datelike, NaiveDate, NaiveTime, Utc};
+use chrono::{Datelike, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use rusqlite::Connection;
 
 use crate::error::{AppError, AppResult};
@@ -303,7 +303,14 @@ fn occurrence_sort_key(o: &OccurrenceDto) -> (i64, i64, i64) {
     }
 }
 
-/// 查询今日任务：启动/查询时按需补齐周期记录，同时返回今日进度与逾期的历史未完成待办
+/// 查询今日任务：启动/查询时按需补齐周期记录，同时返回今日进度与逾期的历史未完成待办。
+///
+/// 时间范围判定（截止日期包含当天一整天）：
+/// - 是否逾期以截止时间为准：未完成且当前时间已晚于 `due_at` 才算逾期；
+///   未设置截止时间的待办，计划日期当天结束后视为逾期。
+/// - 今日任务包含：计划日期为今天的记录；以及计划日期早于今天、但截止时间尚未过去（`due_at` 在今天及以后）的记录——
+///   其中未完成的持续显示（例如 24 号创建、截止日期为 25 号的待办，25 号当天仍显示在今日任务中，
+///   25 号 23:59:59 结束后才进入逾期），今天已完成的也保留显示并计入今日进度。
 pub fn get_today_tasks(state: &AppState) -> AppResult<TodayTasksDto> {
     let conn = state.conn()?;
     let today = repeat_service::today_local();
@@ -312,18 +319,29 @@ pub fn get_today_tasks(state: &AppState) -> AppResult<TodayTasksDto> {
     generate_for_all_active(&conn, today)?;
 
     let now = Utc::now();
+    // 与数据库中 due_at / completed_at 相同的 UTC ISO 8601 格式（秒级、Z 结尾），可直接按字符串比较
+    let now_iso = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+    // 今天本地 00:00:00 对应的 UTC 时间
+    let today_start_iso = repeat_service::local_to_utc_iso(today, NaiveTime::MIN);
     let mut today_items = occurrence_service::query_occurrences(
         &conn,
-        "WHERE o.plan_date = ?1",
-        rusqlite::params![today_str],
+        "WHERE o.plan_date = ?1 \
+         OR (o.plan_date < ?1 AND o.due_at IS NOT NULL AND o.due_at >= ?3 AND (\
+           (o.status = 0 AND o.due_at >= ?2) \
+           OR (o.status = 1 AND o.completed_at IS NOT NULL AND o.completed_at >= ?3)\
+         ))",
+        rusqlite::params![today_str, now_iso, today_start_iso],
         now,
     )?;
     today_items.sort_by(|a, b| occurrence_sort_key(a).cmp(&occurrence_sort_key(b)));
 
     let overdue_items = occurrence_service::query_occurrences(
         &conn,
-        "WHERE o.plan_date < ?1 AND o.status = 0 ORDER BY o.due_at IS NULL, o.due_at ASC, o.plan_date ASC, o.id ASC",
-        rusqlite::params![today_str],
+        "WHERE o.status = 0 AND (\
+           (o.due_at IS NOT NULL AND o.due_at < ?2) \
+           OR (o.due_at IS NULL AND o.plan_date < ?1)\
+         ) ORDER BY o.due_at IS NULL, o.due_at ASC, o.plan_date ASC, o.id ASC",
+        rusqlite::params![today_str, now_iso],
         now,
     )?;
 

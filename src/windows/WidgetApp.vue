@@ -96,6 +96,7 @@ async function submitAdd() {
       <TaskList
         :items="store.todayItems"
         compact
+        show-date
         :show-actions="false"
         empty-icon="today"
         empty-text="今天暂无待办，点击下方按钮快速添加"
