@@ -694,7 +694,7 @@ async function confirmExit() {
     <div class="card about-card">
       <div class="about-logo"><AppIcon name="today" :size="20" /></div>
       <div class="about-text">
-        <div class="about-name">待办清单 <span class="about-version">v0.1.1</span></div>
+        <div class="about-name">待办清单 <span class="about-version">v0.2.0</span></div>
         <div class="about-desc">
           轻量级、跨平台、本地运行的个人待办与周期任务管理工具 · Tauri 2 + Rust + Vue 3 + TypeScript + SQLite
         </div>
