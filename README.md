@@ -7,13 +7,13 @@
 
 ## 下载与安装
 
-- **最新版本**：[v0.1.0](https://github.com/lazyting/TaskNest/releases/tag/v0.1.0)
-- **Windows x64 安装包**：[`tasknest_0.1.0_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.1.0/tasknest_0.1.0_x64-setup.exe)（约 1.85 MB）
-  SHA-256：`24d9e0a08a52b78a80f5401a731ce0da805a4fbac11adeb7a8a85a796ace493b`
+- **最新版本**：[v0.1.1](https://github.com/lazyting/TaskNest/releases/tag/v0.1.1)
+- **Windows x64 安装包**：[`tasknest_0.1.1_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.1.1/tasknest_0.1.1_x64-setup.exe)（约 1.84 MB）
+  SHA-256：`300c14934af06d480146ea1f5193cd3491412fbf7d3ded7d12a3e0981cb2696c`
 
 安装步骤：
 
-1. 双击 `tasknest_0.1.0_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
+1. 双击 `tasknest_0.1.1_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
 2. 默认安装到 `%LOCALAPPDATA%\tasknest`（路径和快捷方式均为纯 ASCII）；界面内产品名显示为「待办清单」。
 3. 安装完成后桌面与开始菜单会生成 `tasknest` 快捷方式，直接运行即可。
 4. 系统要求：Windows 10 / 11 x64，以及 WebView2 Runtime（Windows 11 自带；缺失时安装程序会自动下载安装）。
@@ -299,7 +299,7 @@ window:open-main  window:close-main
 
 - ✅ 前端：`pnpm typecheck`（vue-tsc）与 `pnpm build` 通过；界面交互经 WebView2 远程调试自动化验证（任务 CRUD、双窗口同步、锁定遮罩、0% 透明、主题同步、周期规则多条/农历、日历农历、中文日期输入等）。
 - ✅ 后端：完整功能与边界经运行期 API 验证（截止日期/时间拆分与默认 23:59:59、快速添加今日截止、每月多条短月回退、每年农历春节/端午/中秋与万年历一致、农历三十小月回退、超过 5 条被拒绝等）。
-- ✅ 构建与安装：release 构建通过；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.1.0 安装包已发布到 GitHub Release。
+- ✅ 构建与安装：release 构建通过；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.1.1 安装包已发布到 GitHub Release。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
 - 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试。
-- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.1.0 的 Windows 安装包为本地打包后上传。
+- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.1.1 的 Windows 安装包为本地打包后上传。
