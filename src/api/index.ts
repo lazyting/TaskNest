@@ -51,6 +51,14 @@ export const api = {
   getDataDir: () => invoke<string>('get_data_dir'),
   exitApp: () => invoke<void>('exit_app'),
 
+  // ---------- 自定义背景图 ----------
+  saveBackgroundImage: (dataUrl: string) => invoke<AppSettings>('save_background_image', { dataUrl }),
+  getBackgroundImage: () => invoke<string | null>('get_background_image'),
+  removeBackgroundImage: () => invoke<AppSettings>('remove_background_image'),
+
+  // ---------- MCP 服务 ----------
+  regenerateMcpToken: () => invoke<AppSettings>('regenerate_mcp_token'),
+
   // ---------- 窗口控制 ----------
   openWidget: () => invoke<void>('open_widget'),
   hideWidget: () => invoke<void>('hide_widget'),

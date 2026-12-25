@@ -35,6 +35,7 @@ let tickTimer: number | undefined
 
 onMounted(async () => {
   await settings.load()
+  await settings.loadBackgroundImage()
   await win.init(label)
 
   // 轻量前端时钟：只用于刷新逾期时长展示和检测跨天/到期，不轮询数据库
@@ -43,6 +44,8 @@ onMounted(async () => {
   if (!isTauri()) return
   try {
     unlisteners.push(await listen<AppSettings>('settings:changed', (e) => settings.applySettings(e.payload)))
+    // 背景图文件被替换/删除时刷新（文件名可能不变）
+    unlisteners.push(await listen('background:changed', () => void settings.loadBackgroundImage()))
     unlisteners.push(await listen<ThemeName>('theme:changed', (e) => settings.applyTheme(e.payload)))
     unlisteners.push(await listen<boolean>('lock:changed', (e) => settings.applyLock(e.payload)))
     for (const evt of ['task:created', 'task:updated', 'task:completed', 'task:deleted']) {

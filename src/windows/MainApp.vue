@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
+import AppBackground from '@/components/AppBackground.vue'
 import LockOverlay from '@/components/LockOverlay.vue'
 import TodayView from '@/views/TodayView.vue'
 import AllTasksView from '@/views/AllTasksView.vue'
@@ -60,6 +61,7 @@ async function toggleLock() {
 
 <template>
   <div class="main-shell">
+    <AppBackground variant="main" />
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-logo"><AppIcon name="today" :size="18" /></div>
@@ -118,11 +120,16 @@ async function toggleLock() {
 <style scoped>
 .main-shell {
   position: relative;
+  isolation: isolate;
   display: flex;
   height: 100vh;
   background: var(--bg);
   color: var(--text);
   overflow: hidden;
+}
+
+:global(html[data-custom-bg='true']) .sidebar {
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
 }
 
 .sidebar {

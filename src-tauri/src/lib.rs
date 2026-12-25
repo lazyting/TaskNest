@@ -1,6 +1,7 @@
 mod commands;
 mod database;
 mod error;
+mod mcp;
 mod models;
 mod services;
 
@@ -13,6 +14,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
+use commands::background_commands::*;
 use commands::repeat_commands::*;
 use commands::settings_commands::*;
 use commands::task_commands::*;
@@ -137,6 +139,7 @@ fn load_settings_for_events(app: &tauri::AppHandle) -> AppResult<models::setting
 
 pub fn run() {
     let app = tauri::Builder::default()
+        .manage(mcp::McpManager::default())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .setup(|app| {
             let handle = app.handle().clone();
@@ -174,6 +177,30 @@ pub fn run() {
             if should_show_widget {
                 if let Err(e) = open_widget_internal(&handle) {
                     eprintln!("启动桌面组件失败: {e}");
+                }
+            }
+
+            // 6. 若上次开启着 MCP 服务，则启动时恢复本地 MCP 服务
+            let mcp_state = {
+                let state = app.state::<AppState>();
+                let conn = state.conn()?;
+                let settings = services::settings_service::load_settings(&conn)?;
+                if settings.mcp_enabled && settings.mcp_token.trim().is_empty() {
+                    let token = services::settings_service::generate_mcp_token();
+                    services::settings_service::set_raw(&conn, "mcp_token", &token)?;
+                    Some((settings.mcp_port, token))
+                } else if settings.mcp_enabled {
+                    Some((settings.mcp_port, settings.mcp_token))
+                } else {
+                    None
+                }
+            };
+            if let Some((port, token)) = mcp_state {
+                if let Err(e) = mcp::sync_with_settings(&handle, port, token, true) {
+                    eprintln!("启动 MCP 服务失败: {e}");
+                    if let Ok(conn) = app.state::<AppState>().conn() {
+                        let _ = services::settings_service::set_raw(&conn, "mcp_enabled", "false");
+                    }
                 }
             }
             Ok(())
@@ -220,6 +247,12 @@ pub fn run() {
             save_app_settings,
             get_data_dir,
             exit_app,
+            // 自定义背景图
+            save_background_image,
+            get_background_image,
+            remove_background_image,
+            // MCP 服务
+            regenerate_mcp_token,
             // 桌面窗口控制
             open_widget,
             hide_widget,

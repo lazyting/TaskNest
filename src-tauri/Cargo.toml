@@ -23,6 +23,12 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 chrono = { version = "0.4", features = ["serde"] }
 lunar-lite = { version = "2", default-features = false }
 thiserror = "2"
+base64 = "0.23"
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+rmcp = { version = "3.17", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 
 [profile.release]
 panic = "abort"

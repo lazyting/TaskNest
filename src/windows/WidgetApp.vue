@@ -6,6 +6,7 @@ import { useSettingsStore } from '@/stores/settingsStore'
 import { todayStr } from '@/utils/format'
 import { errorMessage, toast } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
+import AppBackground from '@/components/AppBackground.vue'
 import WindowToolbar from '@/components/WindowToolbar.vue'
 import ProgressBar from '@/components/ProgressBar.vue'
 import TaskList from '@/components/TaskList.vue'
@@ -70,6 +71,7 @@ async function submitAdd() {
 
 <template>
   <div class="widget-shell">
+    <AppBackground variant="widget" />
     <WindowToolbar />
 
     <section class="widget-progress">
@@ -135,6 +137,7 @@ async function submitAdd() {
 <style scoped>
 .widget-shell {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   height: 100vh;

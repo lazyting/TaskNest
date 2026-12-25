@@ -1,4 +1,5 @@
 export type ThemeName = 'light' | 'dark' | 'mint' | 'warm'
+export type BackgroundFit = 'cover' | 'contain'
 
 export interface AppSettings {
   alwaysOnTop: boolean
@@ -12,6 +13,22 @@ export interface AppSettings {
   locked: boolean
   widgetEnabled: boolean
   autostart: boolean
+  /** 自定义背景图文件名（未设置为 null） */
+  backgroundImage: string | null
+  /** 背景图不透明度：0 ~ 1 */
+  backgroundOpacity: number
+  /** 背景图主题色遮罩浓度：0 ~ 0.9 */
+  backgroundDim: number
+  /** 背景图适应方式 */
+  backgroundFit: BackgroundFit
+  /** 是否在悬浮组件中显示背景图 */
+  backgroundWidget: boolean
+  /** 本地 MCP 服务是否开启 */
+  mcpEnabled: boolean
+  /** 本地 MCP 服务端口（仅监听 127.0.0.1） */
+  mcpPort: number
+  /** MCP 访问令牌 */
+  mcpToken: string
 }
 
 export type SettingsPatch = Partial<AppSettings>

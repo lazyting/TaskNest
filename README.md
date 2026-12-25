@@ -40,6 +40,8 @@
 - **透明度**：悬浮组件 0%～100% 可调，0% 时整个框背景/边框/阴影完全透明，可直接看到下层窗口内容（仅保留文字）。
 - **锁定**：透明遮罩层，内容清晰可见但禁止编辑/删除/完成/切换视图/修改设置，只保留解锁入口；悬浮组件锁定时仍可拖动。
 - **主题**：Light / Dark / Mint / Warm 四套主题，两个窗口实时同步；界面日期统一为「年/月/日」中文格式。
+- **自定义背景图**：在主题之上叠加自定义背景图（PNG / JPG / WebP / BMP，≤ 8 MB，超大图片前端自动缩放到 2560px 以内）；支持背景图不透明度（0%～100%）、主题色遮罩（0%～90%，保证文字可读）、适应方式（铺满 / 适应）以及是否在悬浮组件显示；带透明通道的 PNG / WebP 在主窗口透出主题底色、在悬浮组件透出桌面，悬浮组件整体透明度 0% 时连背景图一起透明。图片保存在数据目录 `backgrounds/`，不写入数据库。
+- **MCP 服务**：设置页可开启本地 MCP（Streamable HTTP）服务，仅监听 `127.0.0.1` 且必须携带访问令牌，默认关闭；关闭时完全不监听端口。开启后 Claude Desktop / Claude Code 等 MCP 客户端可查询与操作任务（共 17 个工具，复用现有 Rust service 与 SQLite 数据，变更通过事件实时同步到界面）；应用锁定时拒绝写操作；支持自定义端口与重新生成令牌，自动校验 Host / Origin（仅回环地址、拒绝浏览器 Origin）。
 - **窗口与托盘**：关闭主窗口 / 隐藏悬浮组件即销毁对应 WebView 释放内存，全部关闭后托盘常驻（约 30 MB）；系统托盘菜单、开机启动开关。
 - **数据位置**：`todo.db` 保存在程序（安装）目录；设置页「数据位置」展示实际路径。
 
@@ -91,6 +93,7 @@ flowchart LR
 │   │   ├── ProgressBar.vue             今日进度条
 │   │   ├── WindowToolbar.vue           悬浮组件顶部工具栏（拖动区）
 │   │   ├── LockOverlay.vue             透明锁定遮罩与解锁入口
+│   │   ├── AppBackground.vue           自定义背景图层（主窗口与悬浮组件共用）
 │   │   └── ConfirmDialog.vue / ToastHost.vue / AppIcon.vue
 │   ├── views/
 │   │   ├── TodayView.vue / AllTasksView.vue / RepeatTasksView.vue
@@ -98,7 +101,7 @@ flowchart LR
 │   ├── stores/                         taskStore.ts / settingsStore.ts / windowStore.ts
 │   ├── styles/                         variables.css / light.css / dark.css / mint.css / warm.css
 │   ├── types/                          task.ts / settings.ts
-│   └── utils/                          format.ts / overdue.ts / repeat.ts / toast.ts
+│   └── utils/                          format.ts / overdue.ts / repeat.ts / toast.ts / image.ts
 └── src-tauri/
     ├── Cargo.toml / Cargo.lock / build.rs / tauri.conf.json
     ├── capabilities/default.json       窗口与插件权限
@@ -109,8 +112,9 @@ flowchart LR
     │   └── 003_repeat_rules_multi.sql  周期规则多条日期与农历（数据由程序迁移）
     └── src/
         ├── main.rs / lib.rs            启动入口、状态、托盘、窗口事件与退出拦截
+        ├── mcp.rs                      内嵌本地 MCP 服务（rmcp + axum，Streamable HTTP）
         ├── error.rs                    统一错误类型
-        ├── commands/                   task / repeat / settings / window commands
+        ├── commands/                   task / repeat / settings / window / background commands
         ├── services/                   task / repeat / occurrence / overdue / settings / lunar service
         ├── database/                   connection.rs / migrations.rs
         └── models/                     task / occurrence / settings
@@ -138,6 +142,18 @@ flowchart LR
   - 今日任务 = 计划日期为今天的记录 + 计划日期早于今天、截止时间在今天及以后（`due_at >= 今日 00:00`）的记录：未完成的持续显示（如 24 号创建、截止日期 25 号的待办，25 号当天仍显示在今日任务中，25 号 23:59:59 结束后才进入逾期，并显示原计划日期）；今天内完成的仍保留显示并计入今日进度。
   - 逾期未完成 = 未完成且已超过截止时间；未设置截止时间的待办在计划日期当天结束后视为逾期。
 - 周期任务「结束日期」包含当天：`generate_for_task` 生成记录时 `plan_date <= end_date` 的日期均会生成。
+
+### 自定义背景图
+
+- 设置项（`app_settings`）：`background_image`（`backgrounds/` 下的文件名）、`background_opacity`（0~1）、`background_dim`（0~0.9）、`background_fit`（`cover` / `contain`）、`background_widget`（是否在悬浮组件显示）。
+- 上传：前端隐藏 `<input type="file">` 读取图片，超大或超分辨率图片经 canvas 等比缩放到 2560px 以内并压缩；以 data URL 交给 `save_background_image`。后端校验 MIME、文件头（PNG/JPG/WebP/BMP）与大小（≤ 8 MB）后写入数据目录 `backgrounds/bg.<ext>`，清理旧的 `bg.*` 并广播 `settings:changed` / `background:changed`；`get_background_image` 返回 data URL，`remove_background_image` 删除文件并清空设置。图片不进入数据库与安装包。
+- 显示：`AppBackground.vue` 在主窗口 `.main-shell` 与悬浮组件 `.widget-shell` 内绘制两层（背景图层 + `color-mix(var(--bg) ...)` 主题色遮罩层），壳层 `isolation: isolate`、背景层 `z-index: -1`；主窗口开启背景图时卡片与侧栏 88% 不透明以透出背景；悬浮组件背景图与遮罩的透明度乘以现有 `--window-opacity`，0% 时保持全透明。读取时禁止路径穿越。
+
+### MCP 服务
+
+- 传输与协议：`rmcp 3.x` 的 `StreamableHttpService` + `axum` 本地 HTTP 服务，仅绑定 `127.0.0.1`（默认端口 17321，可改 1024~65535）。`McpManager` 管理运行句柄与取消令牌；开启/修改端口/重新生成令牌时重启服务，关闭时停止；启动时若设置中 `mcp_enabled=true` 自动恢复。
+- 鉴权与安全：所有请求需携带 `Authorization: Bearer <mcp_token>`（或 `?token=<mcp_token>`），否则 401；令牌为 32 位随机十六进制串，首次开启自动生成，可在设置页复制或重新生成。rmcp 校验 Host 仅允许回环地址，并强制 Origin 校验（携带浏览器 Origin 的请求返回 403，防 DNS rebinding）。写操作复用各 service 的 `ensure_unlocked`，应用锁定时返回"应用已锁定"错误；不暴露主题、透明度、窗口位置等界面设置。
+- 工具（17 个）：查询 `get_today_tasks`、`list_tasks`、`get_task`、`get_task_history`、`get_calendar_summary`、`get_occurrences_by_date`、`get_repeat_statistics`；写入 `create_task`、`update_task`、`delete_task`、`complete_occurrence`、`undo_occurrence`、`cancel_occurrence`、`create_repeat_task`、`update_repeat_rule`、`pause_repeat_task`、`resume_repeat_task`。写操作后发出与界面命令相同的 `task:*` 事件，两个窗口实时刷新。
 
 ### 周期规则
 
@@ -298,7 +314,7 @@ window:open-main  window:close-main
 ### 验证状态与已知限制
 
 - ✅ 前端：`pnpm typecheck`（vue-tsc）与 `pnpm build` 通过；界面交互经 WebView2 远程调试自动化验证（任务 CRUD、双窗口同步、锁定遮罩、0% 透明、主题同步、周期规则多条/农历、日历农历、中文日期输入等）。
-- ✅ 后端：完整功能与边界经运行期 API 验证（截止日期/时间拆分与默认 23:59:59、快速添加今日截止、每月多条短月回退、每年农历春节/端午/中秋与万年历一致、农历三十小月回退、超过 5 条被拒绝等）。
+- ✅ 后端：完整功能与边界经运行期 API 验证（截止日期/时间拆分与默认 23:59:59、快速添加今日截止、每月多条短月回退、每年农历春节/端午/中秋与万年历一致、农历三十小月回退、超过 5 条被拒绝等）；MCP 服务经实际启动应用 + HTTP 联调验证（initialize、tools/list 17 个工具、创建/完成/取消/修改/删除、周期任务创建/统计/暂停恢复、无令牌与错误令牌 401、跨域 Origin 403）；背景图解码/存储单元测试通过，上传/预览/滑杆/适应方式/悬浮组件显示/移除经 WebView2 自动化验证。
 - ✅ 构建与安装：release 构建通过；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.1.1 安装包已发布到 GitHub Release。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
 - 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试。

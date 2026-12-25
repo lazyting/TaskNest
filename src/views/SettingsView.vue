@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
-import type { ThemeName } from '@/types/settings'
+import { computed, onMounted, ref, watch } from 'vue'
+import type { BackgroundFit, ThemeName } from '@/types/settings'
 import { THEME_OPTIONS } from '@/types/settings'
 import { api } from '@/api'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { formatPercent } from '@/utils/format'
+import { readImageAsDataUrl } from '@/utils/image'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -16,15 +17,70 @@ const busyWidget = ref(false)
 const exitConfirm = ref(false)
 let opacityTimer: number | undefined
 
+// ---------- 自定义背景图 ----------
+const bgFileInput = ref<HTMLInputElement | null>(null)
+const bgBusy = ref(false)
+const bgOpacityLocal = ref(settings.backgroundOpacity)
+const bgDimLocal = ref(settings.backgroundDim)
+let bgOpacityTimer: number | undefined
+let bgDimTimer: number | undefined
+
+// ---------- MCP 服务 ----------
+const mcpBusy = ref(false)
+const mcpTokenBusy = ref(false)
+const mcpPortLocal = ref(String(settings.mcpPort))
+
 watch(
   () => settings.opacity,
   (v) => {
     opacityLocal.value = v
   },
 )
+watch(
+  () => settings.backgroundOpacity,
+  (v) => {
+    bgOpacityLocal.value = v
+  },
+)
+watch(
+  () => settings.backgroundDim,
+  (v) => {
+    bgDimLocal.value = v
+  },
+)
+watch(
+  () => settings.mcpPort,
+  (v) => {
+    mcpPortLocal.value = String(v)
+  },
+)
+
+const mcpEndpoint = computed(() => `http://127.0.0.1:${settings.mcpPort}/mcp`)
+const mcpClaudeCodeCommand = computed(
+  () =>
+    `claude mcp add --transport http tasknest ${mcpEndpoint.value} --header "Authorization: Bearer ${settings.mcpToken}"`,
+)
+const mcpJsonSnippet = computed(() =>
+  JSON.stringify(
+    {
+      mcpServers: {
+        tasknest: {
+          type: 'http',
+          url: mcpEndpoint.value,
+          headers: { Authorization: `Bearer ${settings.mcpToken}` },
+        },
+      },
+    },
+    null,
+    2,
+  ),
+)
 
 onMounted(async () => {
   opacityLocal.value = settings.opacity
+  bgOpacityLocal.value = settings.backgroundOpacity
+  bgDimLocal.value = settings.backgroundDim
+  mcpPortLocal.value = String(settings.mcpPort)
   try {
     await settings.loadDataDir()
   } catch (e) {
@@ -87,6 +143,156 @@ function onOpacityInput(e: Event) {
   }, 200)
 }
 
+// ---------- 自定义背景图操作 ----------
+function pickBackground() {
+  if (settings.locked || bgBusy.value) return
+  bgFileInput.value?.click()
+}
+
+async function onBackgroundFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || settings.locked || bgBusy.value) return
+  bgBusy.value = true
+  try {
+    const dataUrl = await readImageAsDataUrl(file)
+    await settings.saveBackgroundImage(dataUrl)
+    toast('背景图已更新', 'success')
+  } catch (err) {
+    toastError(err, '设置背景图失败')
+  } finally {
+    bgBusy.value = false
+  }
+}
+
+async function removeBackground() {
+  if (settings.locked || bgBusy.value) return
+  bgBusy.value = true
+  try {
+    await settings.removeBackgroundImage()
+    toast('已移除背景图', 'success')
+  } catch (err) {
+    toastError(err, '移除背景图失败')
+  } finally {
+    bgBusy.value = false
+  }
+}
+
+async function selectBackgroundFit(fit: BackgroundFit) {
+  if (settings.locked || fit === settings.backgroundFit) return
+  try {
+    await settings.setBackgroundFit(fit)
+  } catch (e) {
+    toastError(e, '设置背景图适应方式失败')
+  }
+}
+
+async function toggleBackgroundWidget() {
+  if (settings.locked) return
+  try {
+    await settings.setBackgroundWidget(!settings.backgroundWidget)
+  } catch (e) {
+    toastError(e, '设置悬浮组件背景图失败')
+  }
+}
+
+function onBgOpacityInput(e: Event) {
+  const v = Number((e.target as HTMLInputElement).value) / 100
+  bgOpacityLocal.value = v
+  settings.applyBackgroundPreview({ backgroundOpacity: v })
+  window.clearTimeout(bgOpacityTimer)
+  bgOpacityTimer = window.setTimeout(async () => {
+    try {
+      await settings.setBackgroundOpacity(v)
+    } catch (err) {
+      toastError(err, '设置背景图不透明度失败')
+    }
+  }, 200)
+}
+
+function onBgDimInput(e: Event) {
+  const v = Number((e.target as HTMLInputElement).value) / 100
+  bgDimLocal.value = v
+  settings.applyBackgroundPreview({ backgroundDim: v })
+  window.clearTimeout(bgDimTimer)
+  bgDimTimer = window.setTimeout(async () => {
+    try {
+      await settings.setBackgroundDim(v)
+    } catch (err) {
+      toastError(err, '设置背景遮罩浓度失败')
+    }
+  }, 200)
+}
+
+// ---------- MCP 服务操作 ----------
+async function toggleMcp() {
+  if (settings.locked || mcpBusy.value) return
+  mcpBusy.value = true
+  try {
+    await settings.setMcpEnabled(!settings.mcpEnabled)
+    toast(settings.mcpEnabled ? 'MCP 服务已开启，正在监听 127.0.0.1' : 'MCP 服务已关闭', 'success')
+  } catch (e) {
+    toastError(e, '切换 MCP 服务失败')
+  } finally {
+    mcpBusy.value = false
+  }
+}
+
+async function saveMcpPort() {
+  if (settings.locked) return
+  const port = Number(mcpPortLocal.value)
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    mcpPortLocal.value = String(settings.mcpPort)
+    toast('端口需为 1024 到 65535 之间的整数', 'error')
+    return
+  }
+  if (port === settings.mcpPort) return
+  try {
+    await settings.setMcpPort(port)
+    toast(settings.mcpEnabled ? 'MCP 端口已更新并重启服务' : 'MCP 端口已保存', 'success')
+  } catch (e) {
+    mcpPortLocal.value = String(settings.mcpPort)
+    toastError(e, '设置 MCP 端口失败')
+  }
+}
+
+async function regenerateToken() {
+  if (settings.locked || mcpTokenBusy.value) return
+  mcpTokenBusy.value = true
+  try {
+    await settings.regenerateMcpToken()
+    toast('已重新生成访问令牌，旧令牌立即失效', 'success')
+  } catch (e) {
+    toastError(e, '重新生成令牌失败')
+  } finally {
+    mcpTokenBusy.value = false
+  }
+}
+
+async function copyText(text: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    toast(`已复制${label}`, 'success', 1800)
+    return
+  } catch {
+    /* 回退到 execCommand */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+    toast(`已复制${label}`, 'success', 1800)
+  } catch {
+    toast('复制失败，请手动选择文本复制', 'error')
+  }
+}
+
 async function confirmExit() {
   try {
     await api.exitApp()
@@ -99,7 +305,7 @@ async function confirmExit() {
 <template>
   <section class="view settings-view">
     <div class="view-toolbar">
-      <div class="view-subtitle">主题、桌面窗口、开机启动与数据位置</div>
+      <div class="view-subtitle">主题与背景图、桌面窗口、MCP 服务与数据位置</div>
     </div>
 
     <!-- 外观主题 -->
@@ -133,6 +339,124 @@ async function confirmExit() {
           </div>
           <span v-if="settings.theme === t.id" class="theme-check"><AppIcon name="check" :size="13" /></span>
         </button>
+      </div>
+
+      <!-- 自定义背景图 -->
+      <div class="bg-editor">
+        <div class="bg-preview" :class="{ empty: !settings.backgroundUrl }">
+          <img v-if="settings.backgroundUrl" :src="settings.backgroundUrl" alt="自定义背景图预览" />
+          <span v-else>未设置背景图</span>
+        </div>
+        <div class="bg-controls">
+          <div class="bg-actions">
+            <input
+              ref="bgFileInput"
+              class="file-hidden"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/bmp"
+              tabindex="-1"
+              @change="onBackgroundFile"
+            />
+            <button
+              class="btn btn-primary btn-sm"
+              type="button"
+              :disabled="settings.locked || bgBusy"
+              @click="pickBackground"
+            >
+              <AppIcon name="drop" :size="14" />{{
+                bgBusy ? '处理中…' : settings.backgroundImage ? '更换图片' : '选择图片'
+              }}
+            </button>
+            <button
+              v-if="settings.backgroundImage"
+              class="btn btn-ghost btn-sm"
+              type="button"
+              :disabled="settings.locked || bgBusy"
+              @click="removeBackground"
+            >
+              <AppIcon name="trash" :size="14" />移除
+            </button>
+          </div>
+          <p class="field-hint bg-hint">
+            支持 PNG / JPG / WebP / BMP（≤ 8 MB；带透明通道的 PNG / WebP 透明区域在主窗口露出主题底色，在悬浮组件透出桌面）；超大图片会自动缩放到 2560px 以内。图片保存在数据目录的 backgrounds/ 中，不写入数据库。
+          </p>
+          <template v-if="settings.backgroundImage">
+            <div class="bg-option-row">
+              <span class="bg-option-label">适应方式</span>
+              <div class="segmented" role="group" aria-label="背景图适应方式">
+                <button
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: settings.backgroundFit === 'cover' }"
+                  :disabled="settings.locked"
+                  @click="selectBackgroundFit('cover')"
+                >
+                  铺满
+                </button>
+                <button
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: settings.backgroundFit === 'contain' }"
+                  :disabled="settings.locked"
+                  @click="selectBackgroundFit('contain')"
+                >
+                  适应
+                </button>
+              </div>
+              <span class="bg-option-gap"></span>
+              <span class="bg-option-label">悬浮组件显示</span>
+              <button
+                class="switch"
+                :class="{ on: settings.backgroundWidget }"
+                type="button"
+                role="switch"
+                :aria-checked="settings.backgroundWidget"
+                :disabled="settings.locked"
+                @click="toggleBackgroundWidget"
+              >
+                <span class="switch-thumb"></span>
+              </button>
+            </div>
+            <div class="bg-slider-row">
+              <span class="bg-option-label">背景图不透明度</span>
+              <div class="opacity-control">
+                <span class="opacity-bound">0%</span>
+                <input
+                  class="slider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  :value="Math.round(bgOpacityLocal * 100)"
+                  :disabled="settings.locked"
+                  aria-label="背景图不透明度"
+                  @input="onBgOpacityInput"
+                />
+                <span class="opacity-bound">100%</span>
+                <span class="opacity-value">{{ formatPercent(bgOpacityLocal) }}</span>
+              </div>
+            </div>
+            <div class="bg-slider-row">
+              <span class="bg-option-label">主题色遮罩</span>
+              <div class="opacity-control">
+                <span class="opacity-bound">0%</span>
+                <input
+                  class="slider"
+                  type="range"
+                  min="0"
+                  max="90"
+                  step="1"
+                  :value="Math.round(bgDimLocal * 100)"
+                  :disabled="settings.locked"
+                  aria-label="背景遮罩浓度"
+                  @input="onBgDimInput"
+                />
+                <span class="opacity-bound">90%</span>
+                <span class="opacity-value">{{ formatPercent(bgDimLocal) }}</span>
+              </div>
+            </div>
+          </template>
+        </div>
       </div>
     </div>
 
@@ -250,6 +574,107 @@ async function confirmExit() {
       </div>
     </div>
 
+
+    <!-- MCP 服务 -->
+    <div class="card">
+      <div class="section-title"><AppIcon name="settings" :size="15" />MCP 服务</div>
+      <p class="section-desc">
+        开启后，本机 AI 助手（Claude Desktop / Claude Code 等 MCP 客户端）可以读取并操作本应用的待办与周期任务。服务仅绑定 127.0.0.1，且必须携带访问令牌；关闭时完全不监听端口。
+      </p>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">开启 MCP 服务</div>
+          <div class="setting-desc">
+            通过 MCP（Streamable HTTP）提供与界面一致的任务查询、新建、修改、完成、取消、删除及周期任务管理能力；应用处于锁定状态时会拒绝写入。
+          </div>
+        </div>
+        <button
+          class="switch"
+          :class="{ on: settings.mcpEnabled }"
+          type="button"
+          role="switch"
+          :aria-checked="settings.mcpEnabled"
+          :disabled="settings.locked || mcpBusy"
+          @click="toggleMcp"
+        >
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">监听端口</div>
+          <div class="setting-desc">仅监听本机回环地址 127.0.0.1；开启状态下修改端口会立即重启服务。</div>
+        </div>
+        <div class="mcp-port">
+          <input
+            v-model="mcpPortLocal"
+            class="input"
+            type="number"
+            min="1024"
+            max="65535"
+            :disabled="settings.locked"
+            aria-label="MCP 端口"
+            @change="saveMcpPort"
+            @keydown.enter.prevent="saveMcpPort"
+          />
+        </div>
+      </div>
+
+      <template v-if="settings.mcpEnabled">
+        <div class="mcp-block">
+          <div class="mcp-line">
+            <span class="mcp-label">服务地址</span>
+            <code class="code-block">{{ mcpEndpoint }}</code>
+            <button class="btn btn-ghost btn-sm" type="button" @click="copyText(mcpEndpoint, '服务地址')">
+              复制
+            </button>
+          </div>
+          <div class="mcp-line">
+            <span class="mcp-label">访问令牌</span>
+            <code class="code-block token">{{ settings.mcpToken }}</code>
+            <button class="btn btn-ghost btn-sm" type="button" @click="copyText(settings.mcpToken, '访问令牌')">
+              复制
+            </button>
+            <button
+              class="btn btn-ghost btn-sm"
+              type="button"
+              :disabled="settings.locked || mcpTokenBusy"
+              @click="regenerateToken"
+            >
+              <AppIcon name="repeat" :size="13" />重新生成
+            </button>
+          </div>
+          <div class="mcp-snippet">
+            <div class="mcp-snippet-head">
+              <span class="mcp-label">Claude Code 接入命令</span>
+              <button
+                class="btn btn-ghost btn-sm"
+                type="button"
+                @click="copyText(mcpClaudeCodeCommand, '接入命令')"
+              >
+                复制
+              </button>
+            </div>
+            <code class="code-block pre">{{ mcpClaudeCodeCommand }}</code>
+          </div>
+          <div class="mcp-snippet">
+            <div class="mcp-snippet-head">
+              <span class="mcp-label">通用 JSON 配置（请求头携带 Authorization）</span>
+              <button class="btn btn-ghost btn-sm" type="button" @click="copyText(mcpJsonSnippet, 'JSON 配置')">
+                复制
+              </button>
+            </div>
+            <code class="code-block pre">{{ mcpJsonSnippet }}</code>
+          </div>
+          <p class="field-hint">
+            鉴权支持 <code>Authorization: Bearer &lt;令牌&gt;</code> 请求头或 <code>?token=&lt;令牌&gt;</code> 查询参数；服务不接受携带浏览器 Origin 的请求。关闭主窗口不影响 MCP 服务，完全退出程序后停止。
+          </p>
+        </div>
+      </template>
+    </div>
+
     <!-- 数据位置 -->
     <div class="card">
       <div class="section-title"><AppIcon name="info" :size="15" />数据位置</div>
@@ -269,7 +694,7 @@ async function confirmExit() {
     <div class="card about-card">
       <div class="about-logo"><AppIcon name="today" :size="20" /></div>
       <div class="about-text">
-        <div class="about-name">待办清单 <span class="about-version">v0.1.0</span></div>
+        <div class="about-name">待办清单 <span class="about-version">v0.1.1</span></div>
         <div class="about-desc">
           轻量级、跨平台、本地运行的个人待办与周期任务管理工具 · Tauri 2 + Rust + Vue 3 + TypeScript + SQLite
         </div>
@@ -526,5 +951,181 @@ async function confirmExit() {
   font-size: 12px;
   color: var(--text-muted);
   line-height: 1.5;
+}
+</style>
+
+<style scoped>
+/* ---------- 自定义背景图 ---------- */
+.bg-editor {
+  display: flex;
+  gap: 16px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.bg-preview {
+  position: relative;
+  width: 180px;
+  height: 108px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bg-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.bg-preview.empty span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.bg-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.file-hidden {
+  display: none;
+}
+.bg-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.bg-option-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bg-option-gap {
+  width: 8px;
+}
+.bg-option-label {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.segmented-btn {
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  transition:
+    background var(--transition),
+    color var(--transition);
+}
+.segmented-btn.active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+.segmented-btn:disabled {
+  cursor: not-allowed;
+}
+.bg-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bg-slider-row .opacity-control {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- MCP 服务 ---------- */
+.mcp-port {
+  width: 120px;
+  flex-shrink: 0;
+}
+.mcp-port .input {
+  height: 34px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.mcp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.mcp-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mcp-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.code-block {
+  flex: 1;
+  min-width: 120px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  user-select: text;
+  word-break: break-all;
+  line-height: 1.5;
+}
+.code-block.token {
+  color: var(--accent);
+  font-weight: 600;
+}
+.code-block.pre {
+  display: block;
+  white-space: pre-wrap;
+  flex: none;
+}
+.mcp-snippet {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mcp-snippet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .bg-editor {
+    flex-direction: column;
+  }
+  .bg-preview {
+    width: 100%;
+  }
 }
 </style>

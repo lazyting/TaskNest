@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { api } from '@/api'
-import type { AppSettings, SettingsPatch, ThemeName } from '@/types/settings'
+import type { AppSettings, BackgroundFit, SettingsPatch, ThemeName } from '@/types/settings'
 
 const DEFAULT_SETTINGS: AppSettings = {
   alwaysOnTop: true,
@@ -13,6 +13,14 @@ const DEFAULT_SETTINGS: AppSettings = {
   locked: false,
   widgetEnabled: false,
   autostart: false,
+  backgroundImage: null,
+  backgroundOpacity: 1,
+  backgroundDim: 0.3,
+  backgroundFit: 'cover',
+  backgroundWidget: true,
+  mcpEnabled: false,
+  mcpPort: 17321,
+  mcpToken: '',
 }
 
 export const useSettingsStore = defineStore('settings', {
@@ -20,6 +28,9 @@ export const useSettingsStore = defineStore('settings', {
     settings: { ...DEFAULT_SETTINGS } as AppSettings,
     loaded: false,
     dataDir: '',
+    /** 当前背景图的 data URL（未设置或加载失败时为空字符串） */
+    backgroundUrl: '',
+    backgroundRequestId: 0,
   }),
   getters: {
     theme: (s): ThemeName => s.settings.theme,
@@ -28,6 +39,14 @@ export const useSettingsStore = defineStore('settings', {
     opacity: (s): number => s.settings.opacity,
     widgetEnabled: (s): boolean => s.settings.widgetEnabled,
     autostart: (s): boolean => s.settings.autostart,
+    backgroundImage: (s): string | null => s.settings.backgroundImage,
+    backgroundOpacity: (s): number => s.settings.backgroundOpacity,
+    backgroundDim: (s): number => s.settings.backgroundDim,
+    backgroundFit: (s): BackgroundFit => s.settings.backgroundFit,
+    backgroundWidget: (s): boolean => s.settings.backgroundWidget,
+    mcpEnabled: (s): boolean => s.settings.mcpEnabled,
+    mcpPort: (s): number => s.settings.mcpPort,
+    mcpToken: (s): string => s.settings.mcpToken,
   },
   actions: {
     async load() {
@@ -41,6 +60,7 @@ export const useSettingsStore = defineStore('settings', {
     },
     applySettings(s: AppSettings) {
       this.settings = { ...s }
+      if (!s.backgroundImage) this.backgroundUrl = ''
       this.applyToDocument()
     },
     applyTheme(theme: ThemeName) {
@@ -71,6 +91,61 @@ export const useSettingsStore = defineStore('settings', {
       root.style.setProperty('--window-opacity', String(alpha))
       root.style.setProperty('--window-opacity-pct', pct)
       root.style.setProperty('--card-opacity-pct', pct)
+      const isWidget = root.dataset.window === 'widget'
+      const hasBg = !!this.backgroundUrl && (!isWidget || this.settings.backgroundWidget)
+      root.dataset.customBg = hasBg ? 'true' : 'false'
+    },
+    /** 拖动背景图不透明度/遮罩滑杆时的本地预览（不写入数据库） */
+    applyBackgroundPreview(patch: Partial<AppSettings>) {
+      this.settings = { ...this.settings, ...patch }
+      this.applyToDocument()
+    },
+    async loadBackgroundImage() {
+      const id = ++this.backgroundRequestId
+      try {
+        const url = await api.getBackgroundImage()
+        if (id === this.backgroundRequestId) this.backgroundUrl = url ?? ''
+      } catch (e) {
+        console.error('加载背景图失败', e)
+        if (id === this.backgroundRequestId) this.backgroundUrl = ''
+      }
+      this.applyToDocument()
+    },
+    async saveBackgroundImage(dataUrl: string) {
+      const s = await api.saveBackgroundImage(dataUrl)
+      this.applySettings(s)
+      await this.loadBackgroundImage()
+      return s
+    },
+    async removeBackgroundImage() {
+      const s = await api.removeBackgroundImage()
+      this.applySettings(s)
+      this.backgroundUrl = ''
+      this.applyToDocument()
+      return s
+    },
+    async setBackgroundOpacity(v: number) {
+      return this.update({ backgroundOpacity: v })
+    },
+    async setBackgroundDim(v: number) {
+      return this.update({ backgroundDim: v })
+    },
+    async setBackgroundFit(fit: BackgroundFit) {
+      return this.update({ backgroundFit: fit })
+    },
+    async setBackgroundWidget(v: boolean) {
+      return this.update({ backgroundWidget: v })
+    },
+    async setMcpEnabled(v: boolean) {
+      return this.update({ mcpEnabled: v })
+    },
+    async setMcpPort(port: number) {
+      return this.update({ mcpPort: port })
+    },
+    async regenerateMcpToken() {
+      const s = await api.regenerateMcpToken()
+      this.applySettings(s)
+      return s
     },
     async update(patch: SettingsPatch) {
       const s = await api.saveAppSettings(patch)

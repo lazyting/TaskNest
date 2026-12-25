@@ -239,6 +239,10 @@ select {
   box-shadow: var(--shadow-card);
   padding: var(--space-5);
 }
+/* 主窗口开启自定义背景图时，卡片略透明以透出背景图（配合主题色遮罩保证可读） */
+:root[data-window='main'][data-custom-bg='true'] .card {
+  background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+}
 
 .input {
   width: 100%;

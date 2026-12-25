@@ -34,6 +34,22 @@ pub async fn save_app_settings(
     patch: SettingsPatch,
 ) -> AppResult<AppSettings> {
     let settings = settings_service::apply_patch(&state, &app, patch)?;
+    // 按设置同步 MCP 服务：开启/修改端口或令牌时启动或重启，关闭时停止
+    if let Err(e) = crate::mcp::sync_with_settings(
+        &app,
+        settings.mcp_port,
+        settings.mcp_token.clone(),
+        settings.mcp_enabled,
+    ) {
+        // 启动失败（如端口被占用）：回滚 MCP 开关，避免界面显示已开启但服务未运行
+        if let Ok(conn) = state.conn() {
+            let _ = settings_service::set_raw(&conn, "mcp_enabled", "false");
+            if let Ok(reverted) = settings_service::load_settings(&conn) {
+                emit_settings_events(&app, &reverted);
+            }
+        }
+        return Err(e);
+    }
     // 置顶状态同步到已创建的悬浮组件窗口
     if let Some(window) = app.get_webview_window("widget") {
         let _ = window.set_always_on_top(settings.always_on_top);
@@ -57,4 +73,33 @@ pub fn get_data_dir(state: State<'_, AppState>) -> String {
 pub fn exit_app(app: AppHandle) -> AppResult<()> {
     app.exit(0);
     Ok(())
+}
+
+/// 重新生成 MCP 访问令牌（开启状态下立即以新令牌重启服务）
+#[tauri::command]
+pub async fn regenerate_mcp_token(app: AppHandle, state: State<'_, AppState>) -> AppResult<AppSettings> {
+    let (previous_token, settings) = {
+        let conn = state.conn()?;
+        settings_service::ensure_unlocked(&conn)?;
+        let previous = settings_service::load_settings(&conn)?.mcp_token;
+        let token = settings_service::generate_mcp_token();
+        settings_service::set_raw(&conn, "mcp_token", &token)?;
+        (previous, settings_service::load_settings(&conn)?)
+    };
+    if settings.mcp_enabled {
+        if let Err(e) = crate::mcp::sync_with_settings(
+            &app,
+            settings.mcp_port,
+            settings.mcp_token.clone(),
+            true,
+        ) {
+            // 重启失败：恢复旧令牌，保持原有服务可用
+            if let Ok(conn) = state.conn() {
+                let _ = settings_service::set_raw(&conn, "mcp_token", &previous_token);
+            }
+            return Err(e);
+        }
+    }
+    emit_settings_events(&app, &settings);
+    Ok(settings)
 }

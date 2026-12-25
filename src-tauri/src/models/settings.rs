@@ -7,6 +7,13 @@ pub const DEFAULT_WINDOW_HEIGHT: f64 = 500.0;
 pub const MIN_OPACITY: f64 = 0.0;
 pub const MAX_OPACITY: f64 = 1.0;
 pub const VALID_THEMES: [&str; 4] = ["light", "dark", "mint", "warm"];
+pub const VALID_BG_FITS: [&str; 2] = ["cover", "contain"];
+pub const DEFAULT_BG_OPACITY: f64 = 1.0;
+pub const DEFAULT_BG_DIM: f64 = 0.3;
+pub const MAX_BG_DIM: f64 = 0.9;
+pub const DEFAULT_BG_FIT: &str = "cover";
+pub const DEFAULT_MCP_PORT: u16 = 17321;
+pub const MIN_MCP_PORT: u16 = 1024;
 
 /// 程序设置（统一存储在 SQLite 的 app_settings 表中）
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,6 +33,22 @@ pub struct AppSettings {
     /// 桌面悬浮组件是否处于显示状态（下次启动时恢复）
     pub widget_enabled: bool,
     pub autostart: bool,
+    /// 自定义背景图文件名（保存在数据目录 backgrounds/ 下，None 表示未设置）
+    pub background_image: Option<String>,
+    /// 背景图不透明度：0.0 ~ 1.0
+    pub background_opacity: f64,
+    /// 背景图主题色遮罩浓度：0.0 ~ 0.9
+    pub background_dim: f64,
+    /// 背景图适应方式：cover 铺满 / contain 适应
+    pub background_fit: String,
+    /// 是否在悬浮组件中显示背景图
+    pub background_widget: bool,
+    /// 是否开启本地 MCP 服务
+    pub mcp_enabled: bool,
+    /// MCP 服务监听端口（仅绑定 127.0.0.1）
+    pub mcp_port: u16,
+    /// MCP 访问令牌（Authorization: Bearer <token>）
+    pub mcp_token: String,
 }
 
 impl Default for AppSettings {
@@ -41,6 +64,14 @@ impl Default for AppSettings {
             locked: false,
             widget_enabled: false,
             autostart: false,
+            background_image: None,
+            background_opacity: DEFAULT_BG_OPACITY,
+            background_dim: DEFAULT_BG_DIM,
+            background_fit: DEFAULT_BG_FIT.to_string(),
+            background_widget: true,
+            mcp_enabled: false,
+            mcp_port: DEFAULT_MCP_PORT,
+            mcp_token: String::new(),
         }
     }
 }
@@ -59,4 +90,10 @@ pub struct SettingsPatch {
     pub locked: Option<bool>,
     pub widget_enabled: Option<bool>,
     pub autostart: Option<bool>,
+    pub background_opacity: Option<f64>,
+    pub background_dim: Option<f64>,
+    pub background_fit: Option<String>,
+    pub background_widget: Option<bool>,
+    pub mcp_enabled: Option<bool>,
+    pub mcp_port: Option<u16>,
 }
