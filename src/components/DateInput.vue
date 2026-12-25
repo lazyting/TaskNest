@@ -9,12 +9,19 @@ const props = withDefaults(
     disabled?: boolean
     placeholder?: string
     ariaLabel?: string
+    /** 是否显示清除按钮（用于可选日期，如待办的计划日期） */
+    clearable?: boolean
   }>(),
-  { disabled: false, placeholder: '年 / 月 / 日', ariaLabel: '选择日期' },
+  { disabled: false, placeholder: '年 / 月 / 日', ariaLabel: '选择日期', clearable: false },
 )
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const nativeEl = ref<HTMLInputElement | null>(null)
+
+function clear() {
+  if (props.disabled) return
+  emit('update:modelValue', '')
+}
 
 function openPicker() {
   if (props.disabled) return
@@ -47,6 +54,16 @@ function onChange(e: Event) {
     @click="openPicker"
   >
     <span class="date-text">{{ modelValue ? formatDateCN(modelValue, false) : placeholder }}</span>
+    <button
+      v-if="clearable && modelValue && !disabled"
+      class="date-clear"
+      type="button"
+      title="清除日期"
+      aria-label="清除日期"
+      @click.stop="clear"
+    >
+      <AppIcon name="x" :size="13" />
+    </button>
     <AppIcon name="calendar" :size="15" class="date-icon" />
     <input
       ref="nativeEl"
@@ -98,6 +115,23 @@ function onChange(e: Event) {
 .date-icon {
   color: var(--text-muted);
   flex-shrink: 0;
+}
+.date-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition:
+    background var(--transition),
+    color var(--transition);
+}
+.date-clear:hover {
+  background: var(--bg-subtle);
+  color: var(--text);
 }
 .date-native {
   position: absolute;

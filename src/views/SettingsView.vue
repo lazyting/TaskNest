@@ -579,14 +579,14 @@ async function confirmExit() {
     <div class="card">
       <div class="section-title"><AppIcon name="settings" :size="15" />MCP 服务</div>
       <p class="section-desc">
-        开启后，本机 AI 助手（Claude Desktop / Claude Code 等 MCP 客户端）可以读取并操作本应用的待办与周期任务。服务仅绑定 127.0.0.1，且必须携带访问令牌；关闭时完全不监听端口。
+        开启后，本机 AI 助手（Claude Desktop / Claude Code 等 MCP 客户端）可以读取并操作本应用的待办、周期任务、问题跟进与想法清单。服务仅绑定 127.0.0.1，且必须携带访问令牌；关闭时完全不监听端口。
       </p>
 
       <div class="setting-row">
         <div class="setting-info">
           <div class="setting-name">开启 MCP 服务</div>
           <div class="setting-desc">
-            通过 MCP（Streamable HTTP）提供与界面一致的任务查询、新建、修改、完成、取消、删除及周期任务管理能力；应用处于锁定状态时会拒绝写入。
+            通过 MCP（Streamable HTTP）提供与界面一致的任务（含无日期待办与一层子项）、问题跟进 / 想法清单的查询、新建、修改、完成、取消、删除及周期任务管理能力；应用处于锁定状态时会拒绝写入。
           </div>
         </div>
         <button
@@ -683,7 +683,7 @@ async function confirmExit() {
         <div class="setting-info">
           <div class="setting-name">数据保存在安装目录中</div>
           <div class="setting-desc">
-            所有任务、执行记录与设置都保存在本地 SQLite 文件 todo.db 中，无网络依赖。数据文件位于程序所在目录，即安装时在安装程序中选定的安装目录，安装完成后全部数据都会写入该目录。
+            所有任务、执行记录、问题跟进 / 想法清单与设置都保存在本地 SQLite 文件 todo.db 中，无网络依赖。数据文件位于程序所在目录，即安装时在安装程序中选定的安装目录，安装完成后全部数据都会写入该目录。
           </div>
         </div>
       </div>

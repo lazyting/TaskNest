@@ -20,6 +20,7 @@ const settings = useSettingsStore()
 
 type StatusFilter = 'all' | 0 | 1 | 2
 type TypeFilter = 'all' | 0 | 1
+type DateFilter = 'all' | 'dated' | 'undated'
 
 const STATUS_TABS: { value: StatusFilter; label: string }[] = [
   { value: 'all', label: '全部' },
@@ -35,6 +36,7 @@ const TYPE_TABS: { value: TypeFilter; label: string }[] = [
 
 const statusFilter = ref<StatusFilter>('all')
 const typeFilter = ref<TypeFilter>('all')
+const dateFilter = ref<DateFilter>('all')
 const search = ref('')
 const debouncedSearch = ref('')
 let searchTimer: number | undefined
@@ -53,6 +55,7 @@ async function load() {
       status: statusFilter.value === 'all' ? null : statusFilter.value,
       taskType: typeFilter.value === 'all' ? null : typeFilter.value,
       search: debouncedSearch.value.trim() || null,
+      undated: dateFilter.value === 'all' ? null : dateFilter.value === 'undated',
     })
   } catch (e) {
     toastError(e, '加载任务列表失败')
@@ -61,7 +64,7 @@ async function load() {
 
 onMounted(load)
 watch(() => store.revision, load)
-watch([statusFilter, typeFilter], load)
+watch([statusFilter, typeFilter, dateFilter], load)
 watch(search, (v) => {
   window.clearTimeout(searchTimer)
   searchTimer = window.setTimeout(() => {
@@ -77,7 +80,13 @@ const normalSummaries = computed(() =>
 )
 const repeatSummaries = computed(() => store.allTasks.filter((s) => s.task.taskType === TASK_TYPE_REPEAT))
 const isEmpty = computed(() => normalSummaries.value.length === 0 && repeatSummaries.value.length === 0)
-const hasFilter = computed(() => statusFilter.value !== 'all' || typeFilter.value !== 'all' || !!search.value.trim())
+const hasFilter = computed(
+  () =>
+    statusFilter.value !== 'all' ||
+    typeFilter.value !== 'all' ||
+    dateFilter.value !== 'all' ||
+    !!search.value.trim(),
+)
 
 const deleteMessage = computed(() => {
   const t = deleteTarget.value
@@ -144,6 +153,7 @@ async function confirmDelete() {
 function resetFilters() {
   statusFilter.value = 'all'
   typeFilter.value = 'all'
+  dateFilter.value = 'all'
   search.value = ''
 }
 </script>
@@ -151,7 +161,7 @@ function resetFilters() {
 <template>
   <section class="view all-tasks-view">
     <div class="view-toolbar">
-      <div class="view-subtitle">统一管理普通待办与周期任务模板</div>
+      <div class="view-subtitle">统一管理普通待办（含未安排）与周期任务模板</div>
       <div class="view-toolbar-actions">
         <button class="btn btn-ghost" type="button" :disabled="settings.locked" @click="openCreate(TASK_TYPE_REPEAT)">
           <AppIcon name="repeat" :size="15" />新建周期任务
@@ -192,6 +202,11 @@ function resetFilters() {
             {{ tab.label }}
           </button>
         </div>
+        <select v-model="dateFilter" class="input date-filter-select" aria-label="按日期筛选">
+          <option value="all">全部日期</option>
+          <option value="dated">有日期</option>
+          <option value="undated">未安排</option>
+        </select>
         <div class="search-box">
           <AppIcon name="search" :size="15" />
           <input v-model="search" class="input search-input" type="search" placeholder="搜索任务名称或描述" />
@@ -253,6 +268,7 @@ function resetFilters() {
       :task="editingTask"
       :occurrence="editingOcc"
       :initial-repeat-type="formRepeatType"
+      default-undated
       @close="formOpen = false"
       @saved="formOpen = false"
     />
@@ -281,6 +297,11 @@ function resetFilters() {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px 12px;
+}
+.date-filter-select {
+  width: auto;
+  height: 36px;
+  min-width: 112px;
 }
 .search-box {
   position: relative;

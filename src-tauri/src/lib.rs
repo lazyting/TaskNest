@@ -17,8 +17,10 @@ use tauri_plugin_autostart::MacosLauncher;
 use commands::background_commands::*;
 use commands::repeat_commands::*;
 use commands::settings_commands::*;
+use commands::subtask_commands::*;
 use commands::task_commands::*;
 use commands::window_commands::*;
+use commands::work_item_commands::*;
 
 use crate::error::{AppError, AppResult};
 
@@ -235,6 +237,11 @@ pub fn run() {
             get_task_history,
             get_calendar_summary,
             get_occurrences_by_date,
+            // 待办子项（一层）
+            list_subtasks,
+            create_subtask,
+            update_subtask,
+            delete_subtask,
             // 周期任务
             create_repeat_task,
             update_repeat_rule,
@@ -242,6 +249,12 @@ pub fn run() {
             resume_repeat_task,
             generate_occurrences,
             get_repeat_statistics,
+            // 问题清单 / 需求清单
+            create_work_item,
+            update_work_item,
+            delete_work_item,
+            get_work_item,
+            list_work_items,
             // 设置与数据管理
             get_app_settings,
             save_app_settings,

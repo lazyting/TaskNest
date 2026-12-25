@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::models::occurrence::OccurrenceDto;
+use crate::models::subtask::SubtaskDraft;
 
 pub const TASK_TYPE_NORMAL: i64 = 0;
 pub const TASK_TYPE_REPEAT: i64 = 1;
@@ -182,7 +183,8 @@ pub struct Task {
     pub task_type: i64,
     pub repeat_type: i64,
     pub repeat_rule: Option<RepeatRule>,
-    pub start_date: String,
+    /// 普通待办：计划日期（None 表示未安排的无日期待办）；周期任务：开始日期（必填）
+    pub start_date: Option<String>,
     pub end_date: Option<String>,
     pub plan_time: Option<String>,
     /// 普通待办截止时间（UTC ISO 8601，由截止日期+时间计算得到）
@@ -283,15 +285,20 @@ pub struct CreateTaskInput {
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
-    pub plan_date: String,
+    /// 计划日期 YYYY-MM-DD；留空表示无日期待办（未安排）
+    #[serde(default)]
+    pub plan_date: Option<String>,
     #[serde(default)]
     pub plan_time: Option<String>,
-    /// 截止日期 YYYY-MM-DD（可选；留空则不判断延期）
+    /// 截止日期 YYYY-MM-DD（可选；留空则不判断延期；设置截止日期前必须设置计划日期）
     #[serde(default)]
     pub due_date: Option<String>,
     /// 截止时间 HH:MM（可选；未选择时按截止日期当天 23:59:59 计算）
     #[serde(default)]
     pub due_time: Option<String>,
+    /// 子项标题列表（一层子项，可选）
+    #[serde(default)]
+    pub subtasks: Vec<String>,
 }
 
 /// 创建周期任务
@@ -310,7 +317,7 @@ pub struct CreateRepeatTaskInput {
     pub default_due_time: Option<String>,
 }
 
-/// 修改任务（普通待办：标题/描述/计划日期/计划时间/截止时间；周期任务：标题/描述/默认截止时间/结束日期）
+/// 修改任务（普通待办：标题/描述/计划日期/计划时间/截止时间/子项；周期任务：标题/描述/默认截止时间/结束日期）
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateTaskInput {
@@ -318,6 +325,7 @@ pub struct UpdateTaskInput {
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
+    /// 普通待办：计划日期 YYYY-MM-DD；None 表示无日期待办（未安排）
     #[serde(default)]
     pub plan_date: Option<String>,
     #[serde(default)]
@@ -330,6 +338,9 @@ pub struct UpdateTaskInput {
     pub default_due_time: Option<String>,
     #[serde(default)]
     pub end_date: Option<String>,
+    /// 普通待办：子项全量列表；None 表示不修改子项（MCP 未传时保持原值），Some([]) 表示清空
+    #[serde(default)]
+    pub subtasks: Option<Vec<SubtaskDraft>>,
 }
 
 /// 修改周期任务规则（仅作用于未来，不改变历史记录）
@@ -350,6 +361,8 @@ pub struct TaskFilter {
     pub task_type: Option<i64>,
     /// 在标题与描述中模糊搜索
     pub search: Option<String>,
+    /// 是否按日期筛选：Some(true) 只看无日期的普通待办；Some(false) 排除无日期待办；None 全部
+    pub undated: Option<bool>,
 }
 
 /// 任务列表项：任务模板 + 规则描述 + 执行统计

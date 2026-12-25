@@ -118,6 +118,8 @@ const stats = computed(() => {
 const grouped = computed(() => {
   const map = new Map<string, Occurrence[]>()
   for (const o of store.history) {
+    // 无日期待办不进入历史记录（后端已过滤，这里做类型兜底）
+    if (!o.planDate) continue
     const arr = map.get(o.planDate)
     if (arr) arr.push(o)
     else map.set(o.planDate, [o])

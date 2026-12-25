@@ -6,14 +6,18 @@ import type {
   HistoryFilter,
   Occurrence,
   RepeatStatistics,
+  Subtask,
+  SubtaskUpdateResult,
   Task,
   TaskFilter,
   TaskSummary,
   TodayTasks,
   UpdateRepeatRuleInput,
+  UpdateSubtaskInput,
   UpdateTaskInput,
 } from '@/types/task'
 import type { AppSettings, SettingsPatch } from '@/types/settings'
+import type { CreateWorkItemInput, UpdateWorkItemInput, WorkItem, WorkItemFilter } from '@/types/workItem'
 
 /**
  * 统一的 Tauri Commands 封装。
@@ -37,6 +41,12 @@ export const api = {
   getCalendarSummary: (year: number, month: number) => invoke<DaySummary[]>('get_calendar_summary', { year, month }),
   getOccurrencesByDate: (date: string) => invoke<Occurrence[]>('get_occurrences_by_date', { date }),
 
+  // ---------- 待办子项（一层） ----------
+  listSubtasks: (taskId: number) => invoke<Subtask[]>('list_subtasks', { taskId }),
+  createSubtask: (taskId: number, title: string) => invoke<Subtask>('create_subtask', { taskId, title }),
+  updateSubtask: (input: UpdateSubtaskInput) => invoke<SubtaskUpdateResult>('update_subtask', { input }),
+  deleteSubtask: (id: number) => invoke<void>('delete_subtask', { id }),
+
   // ---------- 周期任务 ----------
   createRepeatTask: (input: CreateRepeatTaskInput) => invoke<Task>('create_repeat_task', { input }),
   updateRepeatRule: (input: UpdateRepeatRuleInput) => invoke<Task>('update_repeat_rule', { input }),
@@ -44,6 +54,14 @@ export const api = {
   resumeRepeatTask: (id: number) => invoke<Task>('resume_repeat_task', { id }),
   generateOccurrences: (taskId?: number | null) => invoke<number>('generate_occurrences', { taskId: taskId ?? null }),
   getRepeatStatistics: (taskId: number) => invoke<RepeatStatistics>('get_repeat_statistics', { taskId }),
+
+  // ---------- 问题跟进 / 想法清单 ----------
+  listWorkItems: (filter?: WorkItemFilter | null) =>
+    invoke<WorkItem[]>('list_work_items', { filter: filter ?? null }),
+  getWorkItem: (id: number) => invoke<WorkItem>('get_work_item', { id }),
+  createWorkItem: (input: CreateWorkItemInput) => invoke<WorkItem>('create_work_item', { input }),
+  updateWorkItem: (input: UpdateWorkItemInput) => invoke<WorkItem>('update_work_item', { input }),
+  deleteWorkItem: (id: number) => invoke<void>('delete_work_item', { id }),
 
   // ---------- 设置与数据管理 ----------
   getAppSettings: () => invoke<AppSettings>('get_app_settings'),

@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::models::subtask::Subtask;
 use crate::models::task::RepeatRule;
 
 pub const STATUS_TODO: i64 = 0;
@@ -37,7 +38,8 @@ pub struct OccurrenceDto {
     pub task_type: i64,
     pub repeat_type: i64,
     pub repeat_rule: Option<RepeatRule>,
-    pub plan_date: String,
+    /// 计划日期（None 表示无日期待办 / 未安排）
+    pub plan_date: Option<String>,
     pub plan_time: Option<String>,
     pub due_at: Option<String>,
     /// 截止时间是否来自"按当天结束时间（23:59）"的默认规则
@@ -48,6 +50,8 @@ pub struct OccurrenceDto {
     pub overdue_state: OverdueState,
     /// 与截止时间的差值秒数：延期/逾期为正，提前完成为负
     pub delay_seconds: i64,
+    /// 子项列表（一层子项，按 sort_order 排序；周期任务记录为空）
+    pub subtasks: Vec<Subtask>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

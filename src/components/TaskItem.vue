@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { Occurrence } from '@/types/task'
+import { api } from '@/api'
+import type { Occurrence, Subtask } from '@/types/task'
 import { STATUS_CANCELLED, STATUS_DONE, STATUS_TODO, TASK_TYPE_REPEAT } from '@/types/task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { describeOverdue } from '@/utils/overdue'
 import { formatDateTimeCN, formatMonthDay, repeatTypeLabel, todayStr } from '@/utils/format'
-import { toastError } from '@/utils/toast'
+import { toast, toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 
 const props = withDefaults(
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 const store = useTaskStore()
 const settings = useSettingsStore()
 const busy = ref(false)
+const busySubtaskId = ref<number | null>(null)
 
 const occ = computed(() => props.occurrence)
 const isDone = computed(() => occ.value.status === STATUS_DONE)
@@ -46,7 +48,14 @@ const badge = computed(() => {
   return describeOverdue(occ.value, live)
 })
 
-const showPlanDate = computed(() => props.showDate && occ.value.planDate !== todayStr())
+const showPlanDate = computed(
+  () => props.showDate && !!occ.value.planDate && occ.value.planDate !== todayStr(),
+)
+const showUndated = computed(() => props.showDate && !occ.value.planDate)
+const planDateLabel = computed(() => (occ.value.planDate ? formatMonthDay(occ.value.planDate) : ''))
+const subtasks = computed(() => occ.value.subtasks ?? [])
+const hasSubtasks = computed(() => subtasks.value.length > 0)
+const subtaskDone = computed(() => subtasks.value.filter((s) => s.isDone).length)
 const repeatText = computed(() =>
   occ.value.taskType === TASK_TYPE_REPEAT && occ.value.repeatType > 0 ? repeatTypeLabel(occ.value.repeatType) : '',
 )
@@ -75,6 +84,21 @@ async function cancelTask() {
     toastError(e, '取消任务失败')
   } finally {
     busy.value = false
+  }
+}
+
+/** 勾选 / 取消勾选子项：全部勾选会自动完成父任务，取消勾选会重新打开已完成任务（由后端统一处理） */
+async function toggleSubtask(sub: Subtask) {
+  if (locked.value || busySubtaskId.value !== null || !props.showActions) return
+  busySubtaskId.value = sub.id
+  try {
+    const res = await api.updateSubtask({ id: sub.id, isDone: !sub.isDone })
+    if (res.completedParent) toast('子项全部完成，任务已自动标记完成', 'success')
+    else if (res.reopenedParent) toast('已重新打开任务', 'info')
+  } catch (e) {
+    toastError(e, '更新子项失败')
+  } finally {
+    busySubtaskId.value = null
   }
 }
 </script>
@@ -114,9 +138,35 @@ async function cancelTask() {
 
       <div v-if="!compact && occ.description" class="task-desc">{{ occ.description }}</div>
 
-      <div v-if="!compact || showPlanDate || repeatText || showDefaultDueChip" class="task-meta">
+      <div v-if="!compact && hasSubtasks" class="subtask-list">
+        <div
+          v-for="s in subtasks"
+          :key="s.id"
+          class="subtask-item"
+          :class="{ done: s.isDone, readonly: !showActions }"
+        >
+          <button
+            class="subtask-check"
+            :class="{ checked: s.isDone }"
+            type="button"
+            role="checkbox"
+            :aria-checked="s.isDone"
+            :aria-label="`${s.isDone ? '取消勾选' : '勾选'}子项：${s.title}`"
+            :disabled="locked || busySubtaskId === s.id || !showActions"
+            @click="toggleSubtask(s)"
+          >
+            <AppIcon v-if="s.isDone" name="check" :size="10" />
+          </button>
+          <span class="subtask-title">{{ s.title }}</span>
+        </div>
+      </div>
+
+      <div v-if="!compact || showPlanDate || showUndated || repeatText || showDefaultDueChip || hasSubtasks" class="task-meta">
         <span v-if="showPlanDate" class="meta-chip">
-          <AppIcon name="calendar" :size="11" />{{ formatMonthDay(occ.planDate) }}
+          <AppIcon name="calendar" :size="11" />{{ planDateLabel }}
+        </span>
+        <span v-if="showUndated" class="meta-chip undated-chip">
+          <AppIcon name="calendar" :size="11" />未安排
         </span>
         <span v-if="repeatText" class="meta-chip">
           <AppIcon name="repeat" :size="11" />{{ repeatText }}
@@ -126,6 +176,9 @@ async function cancelTask() {
         </span>
         <span v-if="!compact && occ.completedAt" class="meta-chip">
           <AppIcon name="today" :size="11" />完成于 {{ formatDateTimeCN(occ.completedAt, true) }}
+        </span>
+        <span v-if="hasSubtasks" class="meta-chip">
+          <AppIcon name="list" :size="11" />子项 {{ subtaskDone }}/{{ subtasks.length }}
         </span>
         <span
           v-if="showDefaultDueChip"
@@ -300,6 +353,64 @@ async function cancelTask() {
   flex-wrap: wrap;
   gap: 4px 10px;
   margin-top: 2px;
+}
+.undated-chip {
+  color: var(--text-secondary);
+}
+
+.subtask-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.subtask-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.subtask-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-card);
+  color: #ffffff;
+  flex-shrink: 0;
+  transition:
+    background var(--transition),
+    border-color var(--transition);
+}
+.subtask-check:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.subtask-check.checked {
+  border-color: var(--success);
+  background: var(--success);
+}
+.subtask-check:disabled {
+  cursor: default;
+  opacity: 0.8;
+}
+.subtask-title {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+.subtask-item.done .subtask-title {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-muted) 70%, transparent);
 }
 .meta-chip {
   display: inline-flex;

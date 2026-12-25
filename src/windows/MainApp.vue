@@ -9,16 +9,20 @@ import LockOverlay from '@/components/LockOverlay.vue'
 import TodayView from '@/views/TodayView.vue'
 import AllTasksView from '@/views/AllTasksView.vue'
 import RepeatTasksView from '@/views/RepeatTasksView.vue'
+import WorkItemsView from '@/views/WorkItemsView.vue'
 import CalendarView from '@/views/CalendarView.vue'
 import HistoryView from '@/views/HistoryView.vue'
 import SettingsView from '@/views/SettingsView.vue'
+import { WORK_ITEM_KIND_ISSUE, WORK_ITEM_KIND_REQUIREMENT } from '@/types/workItem'
 
-type ViewKey = 'today' | 'all' | 'repeat' | 'calendar' | 'history' | 'settings'
+type ViewKey = 'today' | 'all' | 'repeat' | 'issues' | 'requirements' | 'calendar' | 'history' | 'settings'
 
 const NAV: { key: ViewKey; label: string; icon: string }[] = [
   { key: 'today', label: '今日待办', icon: 'today' },
   { key: 'all', label: '所有待办', icon: 'list' },
   { key: 'repeat', label: '周期任务', icon: 'repeat' },
+  { key: 'issues', label: '问题跟进', icon: 'bug' },
+  { key: 'requirements', label: '想法清单', icon: 'bulb' },
   { key: 'calendar', label: '日历', icon: 'calendar' },
   { key: 'history', label: '历史记录', icon: 'clock' },
   { key: 'settings', label: '设置', icon: 'settings' },
@@ -107,6 +111,8 @@ async function toggleLock() {
         <TodayView v-if="view === 'today'" @open-history="openHistory" />
         <AllTasksView v-else-if="view === 'all'" @open-history="openHistory" />
         <RepeatTasksView v-else-if="view === 'repeat'" @open-history="openHistory" />
+        <WorkItemsView v-else-if="view === 'issues'" :kind="WORK_ITEM_KIND_ISSUE" />
+        <WorkItemsView v-else-if="view === 'requirements'" :kind="WORK_ITEM_KIND_REQUIREMENT" />
         <CalendarView v-else-if="view === 'calendar'" />
         <HistoryView v-else-if="view === 'history'" :initial-task-id="historyTaskId" />
         <SettingsView v-else-if="view === 'settings'" />

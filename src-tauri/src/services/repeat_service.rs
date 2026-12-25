@@ -160,7 +160,11 @@ pub fn generate_for_task(conn: &Connection, task: &Task, today: NaiveDate) -> Ap
         return Ok(0);
     }
 
-    let start = parse_date(&task.start_date)?;
+    let start_raw = task
+        .start_date
+        .as_deref()
+        .ok_or_else(|| AppError::Validation("周期任务缺少开始日期".into()))?;
+    let start = parse_date(start_raw)?;
     let cursor = match task
         .last_generated_date
         .as_deref()

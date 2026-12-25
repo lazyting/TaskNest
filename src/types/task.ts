@@ -50,7 +50,8 @@ export interface Task {
   taskType: number
   repeatType: number
   repeatRule: RepeatRule | null
-  startDate: string
+  /** 普通待办：计划日期（null 表示无日期 / 未安排）；周期任务：开始日期 */
+  startDate: string | null
   endDate: string | null
   planTime: string | null
   /** 普通待办截止时间（UTC ISO，由截止日期+时间计算） */
@@ -89,7 +90,8 @@ export interface Occurrence {
   taskType: number
   repeatType: number
   repeatRule: RepeatRule | null
-  planDate: string
+  /** 计划日期（null 表示无日期待办 / 未安排） */
+  planDate: string | null
   planTime: string | null
   dueAt: string | null
   /** 截止时间是否来自"按当天结束时间（23:59）"的默认规则 */
@@ -100,6 +102,48 @@ export interface Occurrence {
   overdueState: OverdueState
   /** 与截止时间的差值秒数：延期/逾期为正，提前完成为负 */
   delaySeconds: number
+  /** 子项列表（一层子项，按 sortOrder 排序；周期任务记录为空） */
+  subtasks: Subtask[]
+}
+
+/** 待办子项（一层子项清单） */
+export interface Subtask {
+  id: number
+  occurrenceId: number
+  taskId: number
+  title: string
+  isDone: boolean
+  /** 勾选完成时间（UTC ISO）；取消勾选时清空 */
+  doneAt: string | null
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** 编辑任务时提交的子项：id 为空表示新增；已有的 id 保留完成状态并更新标题与顺序 */
+export interface SubtaskDraft {
+  id: number | null
+  title: string
+}
+
+/** 修改子项：标题与完成状态至少提供一项 */
+export interface UpdateSubtaskInput {
+  id: number
+  title?: string | null
+  isDone?: boolean | null
+}
+
+/** 修改子项的返回结果（含父任务状态变化，用于提示） */
+export interface SubtaskUpdateResult {
+  subtask: Subtask
+  taskId: number
+  occurrenceId: number
+  /** 父执行记录当前状态：0 待办，1 已完成，2 已取消 */
+  parentStatus: number
+  /** 是否因全部子项勾选而自动完成父任务 */
+  completedParent: boolean
+  /** 是否因取消勾选子项而重新打开已完成任务 */
+  reopenedParent: boolean
 }
 
 export interface Progress {
@@ -131,6 +175,8 @@ export interface TaskFilter {
   status?: number | null
   taskType?: number | null
   search?: string | null
+  /** true 只看无日期待办（未安排）；false 排除无日期待办；null 全部 */
+  undated?: boolean | null
 }
 
 export interface HistoryFilter {
@@ -171,12 +217,15 @@ export interface RepeatStatistics {
 export interface CreateTaskInput {
   title: string
   description?: string | null
-  planDate: string
+  /** 计划日期 YYYY-MM-DD；留空表示无日期待办（未安排） */
+  planDate?: string | null
   planTime?: string | null
-  /** 截止日期 YYYY-MM-DD；留空则不判断延期 */
+  /** 截止日期 YYYY-MM-DD；留空则不判断延期；设置前需先有计划日期 */
   dueDate?: string | null
   /** 截止时间 HH:MM；未选择时按截止日期当天 23:59:59 计算（默认不显示） */
   dueTime?: string | null
+  /** 子项标题列表（一层子项，可选） */
+  subtasks?: string[]
 }
 
 export interface CreateRepeatTaskInput {
@@ -193,12 +242,15 @@ export interface UpdateTaskInput {
   id: number
   title: string
   description?: string | null
+  /** 普通待办：计划日期；null 表示无日期待办（未安排） */
   planDate?: string | null
   planTime?: string | null
   dueDate?: string | null
   dueTime?: string | null
   defaultDueTime?: string | null
   endDate?: string | null
+  /** 普通待办：子项全量列表；不传表示不修改子项，空数组表示清空 */
+  subtasks?: SubtaskDraft[]
 }
 
 export interface UpdateRepeatRuleInput {

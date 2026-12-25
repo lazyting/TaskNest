@@ -17,11 +17,21 @@ const props = withDefaults(
     occurrence?: Occurrence | null
     initialRepeatType?: number
     initialDate?: string
+    /** 新建普通待办时是否默认不设置计划日期（如「所有待办」页的新建入口） */
+    defaultUndated?: boolean
   }>(),
-  { task: null, occurrence: null, initialRepeatType: REPEAT_NONE, initialDate: '' },
+  { task: null, occurrence: null, initialRepeatType: REPEAT_NONE, initialDate: '', defaultUndated: false },
 )
 
 const emit = defineEmits<{ close: []; saved: [] }>()
+
+const MAX_SUBTASKS = 50
+
+interface SubtaskRow {
+  key: number
+  id: number | null
+  title: string
+}
 
 const title = ref('')
 const description = ref('')
@@ -29,6 +39,8 @@ const planDate = ref('')
 const planTime = ref('')
 const dueDate = ref('')
 const dueTime = ref('')
+const subtaskRows = ref<SubtaskRow[]>([])
+let subtaskKeySeq = 0
 const repeat = ref<RepeatValue>({ repeatType: REPEAT_NONE, rule: null })
 const defaultDueTime = ref('')
 const endDate = ref('')
@@ -52,10 +64,12 @@ function resetForm() {
   const o = props.occurrence
   error.value = ''
   saving.value = false
+  subtaskKeySeq = 0
+  subtaskRows.value = []
   if (t && t.taskType === TASK_TYPE_REPEAT) {
     title.value = t.title
     description.value = t.description
-    planDate.value = t.startDate
+    planDate.value = t.startDate ?? ''
     planTime.value = ''
     dueDate.value = ''
     dueTime.value = ''
@@ -65,22 +79,24 @@ function resetForm() {
   } else if (t && o) {
     title.value = t.title
     description.value = t.description
-    planDate.value = o.planDate
-    planTime.value = t.planTime ?? ''
+    planDate.value = o.planDate ?? ''
+    planTime.value = planDate.value ? t.planTime ?? '' : ''
     // 截止日期与时间分开回填；未选择时间（默认 23:59:59）时时间输入框保持空白
-    dueDate.value = isoToLocalDate(o.dueAt)
-    dueTime.value = o.dueIsDefault ? '' : isoToLocalTime(o.dueAt)
+    dueDate.value = planDate.value ? isoToLocalDate(o.dueAt) : ''
+    dueTime.value = o.dueIsDefault ? '' : planDate.value ? isoToLocalTime(o.dueAt) : ''
+    subtaskRows.value = (o.subtasks ?? []).map((s) => ({ key: ++subtaskKeySeq, id: s.id, title: s.title }))
     repeat.value = { repeatType: REPEAT_NONE, rule: null }
     defaultDueTime.value = ''
     endDate.value = ''
   } else {
     title.value = ''
     description.value = ''
-    planDate.value = props.initialDate || todayStr()
+    const initType = props.initialRepeatType || REPEAT_NONE
+    const undatedByDefault = initType === REPEAT_NONE && props.defaultUndated
+    planDate.value = props.initialDate || (undatedByDefault ? '' : todayStr())
     planTime.value = ''
     dueDate.value = ''
     dueTime.value = ''
-    const initType = props.initialRepeatType || REPEAT_NONE
     repeat.value = { repeatType: initType, rule: defaultRuleFor(initType) }
     defaultDueTime.value = ''
     endDate.value = ''
@@ -103,6 +119,32 @@ watch(dueDate, (value) => {
   if (!value) dueTime.value = ''
 })
 
+// 清空计划日期（转为无日期待办）时，计划时间与截止信息一并清空
+watch(planDate, (value) => {
+  if (!value) {
+    planTime.value = ''
+    dueDate.value = ''
+    dueTime.value = ''
+  }
+})
+
+// 新建时若从"未安排"切换为周期任务，自动补上今天的开始日期（周期任务必须有开始日期）
+watch(
+  () => repeat.value.repeatType,
+  (type) => {
+    if (!props.task && type !== REPEAT_NONE && !planDate.value) planDate.value = todayStr()
+  },
+)
+
+function addSubtaskRow() {
+  if (subtaskRows.value.length >= MAX_SUBTASKS) return
+  subtaskRows.value.push({ key: ++subtaskKeySeq, id: null, title: '' })
+}
+
+function removeSubtaskRow(index: number) {
+  subtaskRows.value.splice(index, 1)
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape' && props.open) emit('close')
 }
@@ -118,8 +160,9 @@ async function submit() {
     error.value = '请输入任务名称'
     return
   }
-  if (!planDate.value) {
-    error.value = isRepeatMode.value ? '请选择开始日期' : '请选择计划日期'
+  // 周期任务必须选择开始日期；普通待办的计划日期可选（不选即无日期待办 / 未安排）
+  if (isRepeatMode.value && !planDate.value) {
+    error.value = '请选择开始日期'
     return
   }
 
@@ -128,16 +171,19 @@ async function submit() {
     return
   }
 
-  const duePayload = {
-    dueDate: dueDate.value || null,
-    dueTime: dueDate.value ? dueTime.value || null : null,
-  }
+  const hasDate = !!planDate.value
+  const duePayload = hasDate
+    ? { dueDate: dueDate.value || null, dueTime: dueDate.value ? dueTime.value || null : null }
+    : { dueDate: null, dueTime: null }
+  const normalizedSubtasks = subtaskRows.value
+    .map((row) => ({ id: row.id, title: row.title.trim() }))
+    .filter((row) => row.title.length > 0)
 
   saving.value = true
   try {
     if (props.task) {
       if (props.task.taskType === TASK_TYPE_REPEAT) {
-        if (endDate.value && endDate.value < props.task.startDate) {
+        if (endDate.value && props.task.startDate && endDate.value < props.task.startDate) {
           error.value = '结束日期不能早于开始日期'
           saving.value = false
           return
@@ -154,10 +200,11 @@ async function submit() {
           id: props.task.id,
           title: trimmedTitle,
           description: description.value.trim(),
-          planDate: planDate.value,
-          planTime: planTime.value || null,
+          planDate: planDate.value || null,
+          planTime: hasDate ? planTime.value || null : null,
           dueDate: duePayload.dueDate,
           dueTime: duePayload.dueTime,
+          subtasks: normalizedSubtasks,
         })
       }
     } else if (repeat.value.repeatType !== REPEAT_NONE) {
@@ -185,10 +232,11 @@ async function submit() {
       await api.createTask({
         title: trimmedTitle,
         description: description.value.trim(),
-        planDate: planDate.value,
-        planTime: planTime.value || null,
+        planDate: planDate.value || null,
+        planTime: hasDate ? planTime.value || null : null,
         dueDate: duePayload.dueDate,
         dueTime: duePayload.dueTime,
+        subtasks: normalizedSubtasks.map((row) => row.title),
       })
     }
     toast(props.task ? '任务已更新' : isRepeatMode.value ? '周期任务已创建' : '待办已创建', 'success')
@@ -243,18 +291,28 @@ async function submit() {
             <div class="field-row">
               <div class="field">
                 <span class="field-label">
-                  {{ isRepeatMode ? '开始日期' : '计划日期' }} <span class="required">*</span>
+                  {{ isRepeatMode ? '开始日期' : '计划日期' }}
+                  <span v-if="isRepeatMode" class="required">*</span>
+                  <span v-else class="optional">（可选）</span>
                 </span>
                 <DateInput
                   v-model="planDate"
                   :disabled="isEditRepeat"
+                  :clearable="!isRepeatMode && !isEditRepeat"
+                  :placeholder="isRepeatMode ? '年 / 月 / 日' : '未安排'"
                   :aria-label="isRepeatMode ? '开始日期' : '计划日期'"
                 />
               </div>
 
               <div v-if="!isRepeatMode && !isEditRepeat" class="field">
                 <label class="field-label" for="task-plan-time">计划时间</label>
-                <input id="task-plan-time" v-model="planTime" class="input" type="time" />
+                <input
+                  id="task-plan-time"
+                  v-model="planTime"
+                  class="input"
+                  type="time"
+                  :disabled="!planDate"
+                />
               </div>
             </div>
 
@@ -263,7 +321,7 @@ async function submit() {
               <div class="field-row">
                 <div class="field">
                   <span class="field-label">截止日期</span>
-                  <DateInput v-model="dueDate" aria-label="截止日期" />
+                  <DateInput v-model="dueDate" aria-label="截止日期" :disabled="!planDate" />
                 </div>
                 <div class="field">
                   <label class="field-label" for="task-due-time">截止时间</label>
@@ -272,14 +330,52 @@ async function submit() {
                     v-model="dueTime"
                     class="input"
                     type="time"
-                    :disabled="!dueDate"
+                    :disabled="!dueDate || !planDate"
                   />
                 </div>
               </div>
               <p class="field-hint due-hint">
                 不选择截止日期则不判断延期；只选择截止日期、不选择时间时，按截止日期当天 23:59:59 作为截止时间（默认不显示时间）。
+                不设置计划日期时，待办会放入「未安排」，不进入今日任务与日历，也不会逾期。
               </p>
             </template>
+
+            <!-- 普通待办：一层子项 -->
+            <div v-if="!isRepeatMode && !isEditRepeat" class="field">
+              <span class="field-label">子项 <span class="optional">（可选）</span></span>
+              <div v-if="subtaskRows.length > 0" class="subtask-edit-list">
+                <div v-for="(row, idx) in subtaskRows" :key="row.key" class="subtask-edit-row">
+                  <input
+                    v-model="row.title"
+                    class="input"
+                    type="text"
+                    maxlength="200"
+                    :placeholder="`子项 ${idx + 1}`"
+                    autocomplete="off"
+                  />
+                  <button
+                    class="icon-btn danger"
+                    type="button"
+                    title="移除子项"
+                    aria-label="移除子项"
+                    @click="removeSubtaskRow(idx)"
+                  >
+                    <AppIcon name="trash" :size="14" />
+                  </button>
+                </div>
+              </div>
+              <button
+                class="btn btn-ghost btn-sm add-subtask-btn"
+                type="button"
+                :disabled="subtaskRows.length >= MAX_SUBTASKS"
+                @click="addSubtaskRow"
+              >
+                <AppIcon name="plus" :size="14" />添加子项
+              </button>
+              <p class="field-hint">
+                把这件事拆成小步骤（只支持一层）；所有子项都勾选后，任务会自动标记为完成，留空的行会被忽略。
+              </p>
+            </div>
 
             <!-- 周期任务：重复规则 -->
             <template v-if="isRepeatMode">
@@ -351,6 +447,27 @@ async function submit() {
 }
 .required {
   color: var(--danger);
+}
+.optional {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.subtask-edit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.subtask-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.subtask-edit-row .input {
+  height: 34px;
+}
+.add-subtask-btn {
+  align-self: flex-start;
+  margin-top: 8px;
 }
 .rule-readonly {
   display: flex;

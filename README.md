@@ -29,12 +29,17 @@
 
 ## 功能特性
 
-- **普通待办**：新增、编辑、删除、完成、取消完成、取消任务；记录计划日期/时间。截止时间拆分为「截止日期 + 截止时间（可选）」：只选日期不选时间时按当天 23:59:59 截止（时间输入框默认留空，不显示默认值）；都不选则不判断延期。
+- **普通待办**：新增、编辑、删除、完成、取消完成、取消任务；**计划日期可选**：不设置时作为「未安排」的无日期待办（不进今日任务 / 日历 / 历史记录，也不会逾期），可随时再安排日期；记录计划时间与实际完成时间。截止时间拆分为「截止日期 + 截止时间（可选）」：设置截止信息前需先选择计划日期；只选日期不选时间时按当天 23:59:59 截止（时间输入框默认留空，不显示默认值）；都不选则不判断延期。
+- **子项（一层）**：普通待办可添加最多 50 个子项（标题 + 勾选），把一件事拆成小步骤；在任务卡片上直接勾选，全部勾选后自动完成任务并记录完成时间，对已完成任务取消勾选任意子项会重新打开任务；新建 / 编辑表单中可增删改子项并保留已有完成状态；悬浮组件与历史记录只读展示进度。周期任务暂不支持子项。
 - **周期任务**：每天 / 每周 / 每月 / 每年重复，每次执行生成独立记录；新建周期任务必须选择周期规则（不提供"不重复"）。
   - 每周：可多选星期（如周一、三、五、日）
   - 每月：最多 **5 个日期**（如每月 1 号、15 号、31 号）
   - 每年：最多 **5 条日期**，每条可选**公历或农历**（如 1 月 1 日、农历正月初一、农历八月十五）
   - 支持暂停 / 恢复、修改未来规则（不影响历史）；电脑关机期间漏掉的记录在启动或查询时自动补齐
+- **问题跟进 / 想法清单**：主窗口侧边栏的「问题跟进」「想法清单」两个模块，用日常语言记录需要跟进解决的问题与想做的事 / 想买的东西，支持新建、编辑、删除、按状态标签页 / 优先级 / 关键词筛选，以及卡片内快速切换状态。
+  - 问题跟进状态：待处理 → 处理中 → 已解决 / 已关闭；想法清单状态：考虑中 → 计划做 → 进行中 → 完成了 / 先放着；进入终态自动记录结束时间，重新打开时清空
+  - 优先级：低 / 中 / 高 / 紧急（默认「中」），高与紧急在卡片左侧以主题色条提示
+  - 目前为**单人模式**：数据归属内置的「个人空间」与本地成员；表结构与服务层已按工作空间 / 成员隔离并预留创建人、负责人字段，后续可平滑扩展团队协作（见下文「问题跟进与想法清单」）
 - **完成与延期**：记录实际完成时间，由 Rust 后端统一判断提前完成 / 按时完成 / 延期完成 / 逾期待办并计算时长。
 - **日历与历史**：月历每个日期格展示农历（初一显示月名如「十一月」，其余显示日名如「初八」）；历史记录支持按任务、状态、日期范围筛选并统计按时/延期/逾期数量。
 - **桌面悬浮组件**：今日日期、完成进度、今日清单、快速完成、快速新增（快速添加的待办默认今日 23:59:59 截止）、逾期未完成折叠列表；可拖动、可缩放、可置顶。
@@ -42,7 +47,7 @@
 - **锁定**：透明遮罩层，内容清晰可见但禁止编辑/删除/完成/切换视图/修改设置，只保留解锁入口；悬浮组件锁定时仍可拖动。
 - **主题**：Light / Dark / Mint / Warm 四套主题，两个窗口实时同步；界面日期统一为「年/月/日」中文格式。
 - **自定义背景图**：在主题之上叠加自定义背景图（PNG / JPG / WebP / BMP，≤ 8 MB，超大图片前端自动缩放到 2560px 以内）；支持背景图不透明度（0%～100%）、主题色遮罩（0%～90%，保证文字可读）、适应方式（铺满 / 适应）以及是否在悬浮组件显示；带透明通道的 PNG / WebP 在主窗口透出主题底色、在悬浮组件透出桌面，悬浮组件整体透明度 0% 时连背景图一起透明。图片保存在数据目录 `backgrounds/`，不写入数据库。
-- **MCP 服务**：设置页可开启本地 MCP（Streamable HTTP）服务，仅监听 `127.0.0.1` 且必须携带访问令牌，默认关闭；关闭时完全不监听端口。开启后 Claude Desktop / Claude Code 等 MCP 客户端可查询与操作任务（共 17 个工具，复用现有 Rust service 与 SQLite 数据，变更通过事件实时同步到界面）；应用锁定时拒绝写操作；支持自定义端口与重新生成令牌，自动校验 Host / Origin（仅回环地址、拒绝浏览器 Origin）。
+- **MCP 服务**：设置页可开启本地 MCP（Streamable HTTP）服务，仅监听 `127.0.0.1` 且必须携带访问令牌，默认关闭；关闭时完全不监听端口。开启后 Claude Desktop / Claude Code 等 MCP 客户端可查询与操作任务（含无日期待办与一层子项）、问题跟进与想法清单（共 26 个工具，复用现有 Rust service 与 SQLite 数据，变更通过事件实时同步到界面）；应用锁定时拒绝写操作；支持自定义端口与重新生成令牌，自动校验 Host / Origin（仅回环地址、拒绝浏览器 Origin）。
 - **窗口与托盘**：关闭主窗口 / 隐藏悬浮组件即销毁对应 WebView 释放内存，全部关闭后托盘常驻（约 30 MB）；系统托盘菜单、开机启动开关。
 - **数据位置**：`todo.db` 保存在程序（安装）目录；设置页「数据位置」展示实际路径。
 
@@ -67,7 +72,7 @@ flowchart LR
   end
   W -->|invoke / listen| C["Tauri Commands"]
   M -->|invoke / listen| C
-  C --> S["Rust Services<br/>task · repeat · occurrence · overdue · settings · lunar"]
+  C --> S["Rust Services<br/>task · repeat · occurrence · overdue · settings · lunar · work_item · workspace"]
   S --> D[("SQLite todo.db")]
 ```
 
@@ -85,12 +90,14 @@ flowchart LR
 │   │   ├── WidgetApp.vue               桌面悬浮组件
 │   │   └── MainApp.vue                 完整管理窗口（侧边导航 + 视图）
 │   ├── components/
-│   │   ├── TaskItem.vue / TaskList.vue 任务卡片与列表
+│   │   ├── TaskItem.vue / TaskList.vue 任务卡片与列表（含一层子项勾选与进度）
 │   │   ├── TaskForm.vue                新建 / 编辑待办与周期任务
 │   │   ├── RepeatSelector.vue          周期规则选择器（多条日期、公历/农历）
 │   │   ├── RuleEditModal.vue           修改未来重复规则
 │   │   ├── RepeatTaskCard.vue          周期任务卡片（含统计）
-│   │   ├── DateInput.vue               中文「年/月/日」日期输入
+│   │   ├── WorkItemCard.vue            问题跟进 / 想法卡片（快速切换状态）
+│   │   ├── WorkItemForm.vue            新建 / 编辑问题或想法
+│   │   ├── DateInput.vue               中文「年/月/日」日期输入（可选日期支持清除）
 │   │   ├── ProgressBar.vue             今日进度条
 │   │   ├── WindowToolbar.vue           悬浮组件顶部工具栏（拖动区）
 │   │   ├── LockOverlay.vue             透明锁定遮罩与解锁入口
@@ -98,11 +105,12 @@ flowchart LR
 │   │   └── ConfirmDialog.vue / ToastHost.vue / AppIcon.vue
 │   ├── views/
 │   │   ├── TodayView.vue / AllTasksView.vue / RepeatTasksView.vue
+│   │   ├── WorkItemsView.vue           问题跟进 / 想法清单共用视图（按 kind 区分）
 │   │   └── CalendarView.vue / HistoryView.vue / SettingsView.vue
 │   ├── stores/                         taskStore.ts / settingsStore.ts / windowStore.ts
 │   ├── styles/                         variables.css / light.css / dark.css / mint.css / warm.css
-│   ├── types/                          task.ts / settings.ts
-│   └── utils/                          format.ts / overdue.ts / repeat.ts / toast.ts / image.ts
+│   ├── types/                          task.ts / workItem.ts / settings.ts
+│   └── utils/                          format.ts / overdue.ts / repeat.ts / workItem.ts / toast.ts / image.ts
 └── src-tauri/
     ├── Cargo.toml / Cargo.lock / build.rs / tauri.conf.json
     ├── capabilities/default.json       窗口与插件权限
@@ -110,15 +118,18 @@ flowchart LR
     ├── migrations/
     │   ├── 001_init.sql                初始数据库结构
     │   ├── 002_due_date_time.sql       普通待办截止日期/时间/默认标记
-    │   └── 003_repeat_rules_multi.sql  周期规则多条日期与农历（数据由程序迁移）
+    │   ├── 003_repeat_rules_multi.sql  周期规则多条日期与农历（数据由程序迁移）
+    │   ├── 004_work_items.sql          问题跟进 / 想法清单、工作空间与成员（团队预留）
+    │   ├── 005_unscheduled_tasks.sql    普通待办计划日期允许为空（无日期待办，重建表保留数据）
+    │   └── 006_task_subtasks.sql        待办一层子项表 task_subtasks
     └── src/
         ├── main.rs / lib.rs            启动入口、状态、托盘、窗口事件与退出拦截
         ├── mcp.rs                      内嵌本地 MCP 服务（rmcp + axum，Streamable HTTP）
         ├── error.rs                    统一错误类型
-        ├── commands/                   task / repeat / settings / window / background commands
-        ├── services/                   task / repeat / occurrence / overdue / settings / lunar service
+        ├── commands/                   task / repeat / subtask / work_item / settings / window / background commands
+        ├── services/                   task / repeat / occurrence / overdue / subtask / work_item / workspace / settings / lunar service
         ├── database/                   connection.rs / migrations.rs
-        └── models/                     task / occurrence / settings
+        └── models/                     task / occurrence / subtask / work_item / settings
 ```
 
 ## 核心设计（Rust 后端）
@@ -144,6 +155,20 @@ flowchart LR
   - 逾期未完成 = 未完成且已超过截止时间；未设置截止时间的待办在计划日期当天结束后视为逾期。
 - 周期任务「结束日期」包含当天：`generate_for_task` 生成记录时 `plan_date <= end_date` 的日期均会生成。
 
+### 无日期待办与一层子项
+
+- **无日期待办（未安排）**：
+  - 普通待办的计划日期可选：`tasks.start_date` 与 `task_occurrences.plan_date` 允许为 `NULL`（迁移 005 按 SQLite 推荐流程重建两张表，保留原有数据、主键、索引与外键）；周期任务的开始日期仍必填。
+  - 无日期待办不进入今日任务、逾期、日历、历史记录与悬浮组件；仅在「所有待办」中展示，卡片带「未安排」标签，可按「全部日期 / 有日期 / 未安排」筛选（`TaskFilter.undated`）。
+  - 无日期时不记录计划时间与截止日期/时间（设置截止信息前必须先设置计划日期）；随时可在编辑表单中安排日期（或点击日期框清除按钮转为未安排），安排后按有日期待办规则流转。
+  - 「今日待办」页的新建与悬浮组件快速添加仍默认今天；「所有待办」页点击「新建待办」默认不设置日期（未安排），可手动选择日期。
+- **一层子项**（仅普通待办；周期任务暂不支持）：
+  - 表 `task_subtasks`（迁移 006）挂在执行记录 `task_occurrences` 上：`title`、`is_done`、`done_at`、`sort_order`。普通待办只有唯一一条执行记录，子项随任务删除级联删除；单个任务最多 50 个子项，标题 ≤ 200 字符。
+  - 执行记录 DTO（今日任务、所有待办、历史记录、日历选中日期等）内嵌 `subtasks`（按 `sort_order` 排序）；周期任务记录为空数组。
+  - 完成联动（`subtask_service::update_subtask`，后端统一处理）：勾选子项后若全部子项均已完成且父任务为待办 → 自动完成父任务并记录 `completed_at`（广播 `task:completed`）；对已完成任务取消勾选任意子项 → 父任务回到待办并清空完成时间（广播 `task:updated`）；父任务已取消时只更新子项本身；父任务允许在子项未全部完成时手动完成。
+  - 编辑任务时通过 `UpdateTaskInput.subtasks` 全量同步：带 `id` 的子项保留完成状态并更新标题 / 顺序，列表中缺失的已有子项删除，`id` 为空的新增；同步本身不触发父任务自动完成。单个子项也可用 `create_subtask` / `update_subtask` / `delete_subtask`（卡片勾选与 MCP 使用）。
+  - 展示：今日待办与所有待办的任务卡片展示子项列表并可直接勾选，底部显示 `子项 x/y` 进度；悬浮组件只读显示进度，历史记录中只读展示勾选状态。子项不单独计入今日进度与统计，父任务仍按 1 条计。
+
 ### 自定义背景图
 
 - 设置项（`app_settings`）：`background_image`（`backgrounds/` 下的文件名）、`background_opacity`（0~1）、`background_dim`（0~0.9）、`background_fit`（`cover` / `contain`）、`background_widget`（是否在悬浮组件显示）。
@@ -154,7 +179,26 @@ flowchart LR
 
 - 传输与协议：`rmcp 3.x` 的 `StreamableHttpService` + `axum` 本地 HTTP 服务，仅绑定 `127.0.0.1`（默认端口 17321，可改 1024~65535）。`McpManager` 管理运行句柄与取消令牌；开启/修改端口/重新生成令牌时重启服务，关闭时停止；启动时若设置中 `mcp_enabled=true` 自动恢复。
 - 鉴权与安全：所有请求需携带 `Authorization: Bearer <mcp_token>`（或 `?token=<mcp_token>`），否则 401；令牌为 32 位随机十六进制串，首次开启自动生成，可在设置页复制或重新生成。rmcp 校验 Host 仅允许回环地址，并强制 Origin 校验（携带浏览器 Origin 的请求返回 403，防 DNS rebinding）。写操作复用各 service 的 `ensure_unlocked`，应用锁定时返回"应用已锁定"错误；不暴露主题、透明度、窗口位置等界面设置。
-- 工具（17 个）：查询 `get_today_tasks`、`list_tasks`、`get_task`、`get_task_history`、`get_calendar_summary`、`get_occurrences_by_date`、`get_repeat_statistics`；写入 `create_task`、`update_task`、`delete_task`、`complete_occurrence`、`undo_occurrence`、`cancel_occurrence`、`create_repeat_task`、`update_repeat_rule`、`pause_repeat_task`、`resume_repeat_task`。写操作后发出与界面命令相同的 `task:*` 事件，两个窗口实时刷新。
+- 工具（26 个）：查询 `get_today_tasks`、`list_tasks`、`get_task`、`get_task_history`、`get_calendar_summary`、`get_occurrences_by_date`、`get_repeat_statistics`；写入 `create_task`、`update_task`、`delete_task`、`complete_occurrence`、`undo_occurrence`、`cancel_occurrence`、`create_repeat_task`、`update_repeat_rule`、`pause_repeat_task`、`resume_repeat_task`。问题跟进 / 想法清单：查询 `list_work_items`、`get_work_item`；写入 `create_work_item`、`update_work_item`、`delete_work_item`。待办子项：查询 `list_subtasks`；写入 `create_subtask`、`update_subtask`、`delete_subtask`。写操作后发出与界面命令相同的 `task:*` / `work_item:*` 事件，界面实时刷新。
+
+### 问题跟进与想法清单
+
+- 界面已去术语化：`kind = 0` 显示为「问题跟进 / 问题」，`kind = 1` 显示为「想法清单 / 想法」（内部代码与数据库字段仍沿用 issue / requirement 命名，`kind` 数值不变）。两者共用一张表 `work_items` 与一套服务 `services/work_item_service.rs`，前端共用 `WorkItemsView.vue`（按 `kind` 区分文案与状态集）。
+- 状态与终态：
+
+  | 清单 | 状态（`status`） | 终态（记录 `closed_at`） |
+  | --- | --- | --- |
+  | 问题跟进（`kind = 0`） | `0` 待处理、`1` 处理中、`2` 已解决、`3` 已关闭 | `2` 已解决、`3` 已关闭 |
+  | 想法清单（`kind = 1`） | `0` 考虑中、`1` 计划做、`2` 进行中、`3` 完成了、`4` 先放着 | `3` 完成了、`4` 先放着 |
+
+  - 进入终态时记录当前时间到 `closed_at`（终态之间切换保留首次时间），重新打开（非终态）时清空。
+  - 优先级 `0` 低、`1` 中（默认）、`2` 高、`3` 紧急；标题必填（≤ 200 字符），描述可选（≤ 5000 字符）。
+  - 列表排序：未结束的在前；同组内按优先级从高到低，其次按 `updated_at` 倒序。筛选支持 `kind` / `status` / `priority` / `search`（标题与描述模糊匹配）。
+  - 写操作（新建 / 修改 / 删除）与待办一致：受 `ensure_unlocked` 锁定校验保护；后端写入后广播 `work_item:created/updated/deleted` 事件（payload 含 `itemId` 与 `kind`），打开的清单视图短防抖后自动刷新。
+- **单人模式与团队扩展预留**：
+  - 表 `workspaces`（`kind`：`0` 个人空间、`1` 团队空间预留）与 `workspace_members`（`display_name`、`is_current`）由迁移 004 内置一条种子数据：个人空间 `#1` 与本地成员 `#1`（「我」）。
+  - `services/workspace_service.rs::current_context` 是唯一解析当前操作身份（`workspace_id` + `member_id`）的入口；`work_item_service` 的所有查询都带 `workspace_id` 条件，新建时写入 `created_by`、`assignee_id`（单人模式默认均为本地成员）与 `workspace_id`。
+  - 后续接入团队协作时：补充空间 / 成员数据，让 `current_context` 解析当前登录或切换的团队空间与成员，并增加成员分配 / 筛选界面即可；`work_items` 表结构与既有查询条件无需改动。界面目前不展示创建人 / 负责人。
 
 ### 周期规则
 
@@ -266,9 +310,13 @@ pnpm tauri build --no-bundle                             # 仅编译 release 可
 
 | 表 | 说明 |
 | --- | --- |
-| `tasks` | 任务主表（普通任务与周期任务模板）。PRD 建议字段外补充：`plan_time`、`due_at`（截止时间 UTC ISO）、`due_date` / `due_time` / `due_is_default`（迁移 002）、`last_generated_date`（补齐游标）、`paused_at` |
-| `task_occurrences` | 执行记录表；唯一索引 `idx_task_occurrence_unique(task_id, plan_date)`；外键 `ON DELETE CASCADE` |
+| `tasks` | 任务主表（普通任务与周期任务模板）。PRD 建议字段外补充：`plan_time`、`due_at`（截止时间 UTC ISO）、`due_date` / `due_time` / `due_is_default`（迁移 002）、`last_generated_date`（补齐游标）、`paused_at`；`start_date` 可为 `NULL`（普通无日期待办，迁移 005） |
+| `task_occurrences` | 执行记录表；唯一索引 `idx_task_occurrence_unique(task_id, plan_date)`（`plan_date` 可为 `NULL` 表示未安排，迁移 005）；外键 `ON DELETE CASCADE` |
+| `task_subtasks` | 待办一层子项（`occurrence_id`、`title`、`is_done`、`done_at`、`sort_order`，迁移 006）；外键指向 `task_occurrences(id) ON DELETE CASCADE` |
 | `app_settings` | `always_on_top` `opacity` `window_width` `window_height` `window_x` `window_y` `theme` `locked` `widget_enabled` `autostart` |
+| `work_items` | 问题跟进与想法清单条目（`kind`、标题、描述、状态、优先级、`created_by`、`assignee_id`、`closed_at` 等，迁移 004）；按 `workspace_id` 隔离 |
+| `workspaces` | 工作空间：`kind` 0 个人空间 / 1 团队空间（预留）；迁移 004 内置「个人空间」`#1` |
+| `workspace_members` | 空间成员（`display_name`、`is_current`）；迁移 004 内置本地成员「我」`#1`（单人模式当前身份） |
 | `schema_version` | 数据库结构版本，启动时自动执行迁移（见 `database/migrations.rs`） |
 
 时间约定：`plan_date` / `due_date` 为本地日期 `YYYY-MM-DD`；`due_at`、`completed_at` 等时间均为 UTC ISO 8601 字符串（如 `2026-12-16T14:00:00Z`），界面按本地时区展示。
@@ -281,6 +329,8 @@ pnpm tauri build --no-bundle                             # 仅编译 release 可
 | --- | --- |
 | 待办管理 | `create_task` `update_task` `delete_task` `get_task` `get_tasks` `get_today_tasks` `complete_occurrence` `undo_occurrence` `cancel_occurrence` `get_task_history` `get_calendar_summary` `get_occurrences_by_date` |
 | 周期任务 | `create_repeat_task` `update_repeat_rule` `pause_repeat_task` `resume_repeat_task` `generate_occurrences` `get_repeat_statistics` |
+| 待办子项 | `list_subtasks` `create_subtask` `update_subtask` `delete_subtask`（子项勾选联动父任务完成 / 重新打开） |
+| 问题跟进 / 想法清单 | `create_work_item` `update_work_item` `delete_work_item` `get_work_item` `list_work_items` |
 | 设置与数据 | `get_app_settings` `save_app_settings` `get_data_dir` `exit_app` |
 | 桌面控制 | `open_widget` `hide_widget` `open_main_window` `set_window_top` `set_window_size` `set_window_position` `set_window_opacity` `set_locked` |
 
@@ -289,7 +339,8 @@ pnpm tauri build --no-bundle                             # 仅编译 release 可
 窗口事件（`app.emit` 广播到两个窗口，前端监听后刷新）：
 
 ```text
-task:created  task:updated  task:completed  task:deleted
+task:created  task:updated  task:completed  task:deleted   （子项增删改 / 勾选同样复用 task:updated / task:completed）
+work_item:created  work_item:updated  work_item:deleted
 settings:changed  theme:changed  lock:changed
 window:open-main  window:close-main
 ```
@@ -315,7 +366,9 @@ window:open-main  window:close-main
 ### 验证状态与已知限制
 
 - ✅ 前端：`pnpm typecheck`（vue-tsc）与 `pnpm build` 通过；界面交互经 WebView2 远程调试自动化验证（任务 CRUD、双窗口同步、锁定遮罩、0% 透明、主题同步、周期规则多条/农历、日历农历、中文日期输入等）。
-- ✅ 后端：完整功能与边界经运行期 API 验证（截止日期/时间拆分与默认 23:59:59、快速添加今日截止、每月多条短月回退、每年农历春节/端午/中秋与万年历一致、农历三十小月回退、超过 5 条被拒绝等）；MCP 服务经实际启动应用 + HTTP 联调验证（initialize、tools/list 17 个工具、创建/完成/取消/修改/删除、周期任务创建/统计/暂停恢复、无令牌与错误令牌 401、跨域 Origin 403）；背景图解码/存储单元测试通过，上传/预览/滑杆/适应方式/悬浮组件显示/移除经 WebView2 自动化验证。
+- ✅ 后端：完整功能与边界经运行期 API 验证（截止日期/时间拆分与默认 23:59:59、快速添加今日截止、每月多条短月回退、每年农历春节/端午/中秋与万年历一致、农历三十小月回退、超过 5 条被拒绝等）；MCP 服务经实际启动应用 + HTTP 联调验证（initialize、tools/list（v0.2.0 时为 17 个工具）、创建/完成/取消/修改/删除、周期任务创建/统计/暂停恢复、无令牌与错误令牌 401、跨域 Origin 403）；背景图解码/存储单元测试通过，上传/预览/滑杆/适应方式/悬浮组件显示/移除经 WebView2 自动化验证。
+- ✅ 问题跟进 / 想法清单（去术语化）：`cargo test --lib`（含 9 个清单单元测试：迁移种子、创建默认值与归属字段、类型隔离、终态 `closed_at`、状态/优先级/标题校验、排序筛选、部分更新与删除、锁定拒绝写入）通过；界面经 WebView2 远程调试自动化验证（导航更名、状态标签「考虑中 / 计划做 / 进行中 / 完成了 / 先放着」、新建想法、快速切换状态与结束时间、删除等）。
+- ✅ 待办无日期与一层子项：`cargo test --lib` 共 24 个测试通过（新增迁移 005/006 结构检查与 v4 旧库升级保留数据 / 外键检查、3 个无日期待办测试、8 个子项测试：创建内嵌 DTO、全部勾选自动完成、取消勾选重新打开、手动完成与已取消父任务规则、编辑同步保留完成状态、单子项增删改、校验与周期任务限制、级联删除、锁定拒绝写入）；`pnpm typecheck` 与 `pnpm build` 通过；界面经 WebView2 远程调试自动化验证（所有待办新建未安排待办与子项、日期筛选、勾选联动自动完成 / 重新打开、无日期完成记录不进入历史、编辑子项改名 / 删除 / 新增并保留完成状态、安排日期后进入今日待办、悬浮组件显示子项进度、历史记录只读展示、日期清除按钮、删除清理）。新增的 9 个 MCP 工具（问题/想法 5 个 + 子项 4 个，共 26 个）尚未做 HTTP 联调验证。
 - ✅ 构建与安装：release 构建通过；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.2.0 安装包已发布到 GitHub Release。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
 - 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试。

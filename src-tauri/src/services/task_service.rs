@@ -11,7 +11,9 @@ use crate::models::task::{
     TASK_SELECT_COLUMNS, TASK_TYPE_NORMAL, TASK_TYPE_REPEAT,
 };
 use crate::services::occurrence_service::OCCURRENCE_SELECT;
-use crate::services::{occurrence_service, overdue_service, repeat_service, settings_service};
+use crate::services::{
+    occurrence_service, overdue_service, repeat_service, settings_service, subtask_service,
+};
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -81,6 +83,44 @@ fn compute_due(
     }
 }
 
+/// 规整普通待办的计划日期：空值表示无日期待办（未安排）
+fn normalize_plan_date(plan_date: Option<String>) -> AppResult<Option<String>> {
+    match normalize_optional(plan_date) {
+        Some(raw) => Ok(Some(repeat_service::format_date(repeat_service::parse_date(&raw)?))),
+        None => Ok(None),
+    }
+}
+
+/// 无日期待办不记录计划时间
+fn normalize_plan_time(plan_date: Option<&str>, plan_time: Option<String>) -> AppResult<Option<String>> {
+    if plan_date.is_none() {
+        if normalize_optional(plan_time).is_some() {
+            return Err(AppError::Validation(
+                "设置计划时间前请先选择计划日期".into(),
+            ));
+        }
+        return Ok(None);
+    }
+    normalize_time(plan_time)
+}
+
+/// 普通待办截止信息：设置截止日期/时间前必须先设置计划日期；无日期待办不判断延期
+fn compute_due_for_plan(
+    plan_date: Option<&str>,
+    due_date: Option<String>,
+    due_time: Option<String>,
+) -> AppResult<(Option<String>, Option<String>, Option<String>, bool)> {
+    if plan_date.is_none() {
+        if normalize_optional(due_date).is_some() || normalize_optional(due_time).is_some() {
+            return Err(AppError::Validation(
+                "设置截止日期前请先选择计划日期".into(),
+            ));
+        }
+        return Ok((None, None, None, false));
+    }
+    compute_due(due_date, due_time)
+}
+
 // ---------------------------------------------------------------------------
 // 任务查询辅助
 // ---------------------------------------------------------------------------
@@ -124,18 +164,21 @@ fn generate_for_all_active(conn: &Connection, today: NaiveDate) -> AppResult<()>
 // 待办管理
 // ---------------------------------------------------------------------------
 
-/// 创建普通待办：写入任务主表，并创建唯一一条执行记录
+/// 创建普通待办：写入任务主表，并创建唯一一条执行记录（可选同时创建一层子项）。
+/// 计划日期可选：不填表示无日期待办（未安排），此时不允许设置计划时间与截止日期/时间。
 pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> {
     let mut conn = state.conn()?;
     settings_service::ensure_unlocked(&conn)?;
 
     let title = normalize_title(&input.title)?;
     let description = input.description.unwrap_or_default().trim().to_string();
-    let plan_date = repeat_service::format_date(repeat_service::parse_date(&input.plan_date)?);
-    let plan_time = normalize_time(input.plan_time)?;
-    let (due_date, due_time, due_at, due_is_default) = compute_due(input.due_date, input.due_time)?;
+    let plan_date = normalize_plan_date(input.plan_date)?;
+    let plan_time = normalize_plan_time(plan_date.as_deref(), input.plan_time)?;
+    let (due_date, due_time, due_at, due_is_default) =
+        compute_due_for_plan(plan_date.as_deref(), input.due_date, input.due_time)?;
     let due_default_flag: i64 = if due_is_default { 1 } else { 0 };
     let now = overdue_service::now_utc_iso();
+    let subtask_drafts = subtask_service::drafts_from_titles(&input.subtasks);
 
     let tx = conn.transaction()?;
     tx.execute(
@@ -147,12 +190,14 @@ pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> 
         "INSERT INTO task_occurrences (task_id, plan_date, due_at, status, created_at) VALUES (?1, ?2, ?3, 0, ?4)",
         rusqlite::params![id, plan_date, due_at, now],
     )?;
+    let occurrence_id = tx.last_insert_rowid();
+    subtask_service::sync_subtasks_tx(&tx, occurrence_id, &subtask_drafts, &now)?;
     tx.commit()?;
 
     get_task_by_id(&conn, id)
 }
 
-/// 修改任务：普通待办同时更新其执行记录的计划日期与截止时间；
+/// 修改任务：普通待办同时更新其执行记录的计划日期、截止时间与子项；
 /// 周期任务更新默认截止时间/结束日期，并同步今天尚未完成记录的截止时间
 pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> {
     let mut conn = state.conn()?;
@@ -164,11 +209,10 @@ pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> 
     let now = overdue_service::now_utc_iso();
 
     if existing.task_type == TASK_TYPE_NORMAL {
-        let plan_date_raw = normalize_optional(input.plan_date)
-            .ok_or_else(|| AppError::Validation("计划日期不能为空".into()))?;
-        let plan_date = repeat_service::format_date(repeat_service::parse_date(&plan_date_raw)?);
-        let plan_time = normalize_time(input.plan_time)?;
-        let (due_date, due_time, due_at, due_is_default) = compute_due(input.due_date, input.due_time)?;
+        let plan_date = normalize_plan_date(input.plan_date)?;
+        let plan_time = normalize_plan_time(plan_date.as_deref(), input.plan_time)?;
+        let (due_date, due_time, due_at, due_is_default) =
+            compute_due_for_plan(plan_date.as_deref(), input.due_date, input.due_time)?;
         let due_default_flag: i64 = if due_is_default { 1 } else { 0 };
 
         let tx = conn.transaction()?;
@@ -180,13 +224,25 @@ pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> 
             "UPDATE task_occurrences SET plan_date = ?1, due_at = ?2 WHERE task_id = ?3",
             rusqlite::params![plan_date, due_at, existing.id],
         )?;
+        if let Some(drafts) = input.subtasks.as_deref() {
+            let occurrence_id: i64 = tx.query_row(
+                "SELECT id FROM task_occurrences WHERE task_id = ?1 ORDER BY id ASC LIMIT 1",
+                [existing.id],
+                |row| row.get(0),
+            )?;
+            subtask_service::sync_subtasks_tx(&tx, occurrence_id, drafts, &now)?;
+        }
         tx.commit()?;
     } else {
         let default_due_time = normalize_time(input.default_due_time)?;
+        let start_date = existing
+            .start_date
+            .as_deref()
+            .ok_or_else(|| AppError::System("周期任务缺少开始日期".into()))?;
         let end_date = match normalize_optional(input.end_date) {
             Some(e) => {
                 let formatted = repeat_service::format_date(repeat_service::parse_date(&e)?);
-                if formatted < existing.start_date {
+                if formatted.as_str() < start_date {
                     return Err(AppError::Validation("结束日期不能早于开始日期".into()));
                 }
                 Some(formatted)
@@ -389,6 +445,13 @@ pub fn get_tasks(state: &AppState, filter: Option<TaskFilter>) -> AppResult<Vec<
         sql.push_str(" AND task_type = ?");
         values.push(rusqlite::types::Value::Integer(task_type));
     }
+    match filter.undated {
+        // 只看无日期的普通待办
+        Some(true) => sql.push_str(" AND start_date IS NULL"),
+        // 排除无日期待办（周期任务始终有日期）
+        Some(false) => sql.push_str(" AND start_date IS NOT NULL"),
+        None => {}
+    }
     if let Some(search) = filter
         .search
         .as_deref()
@@ -470,7 +533,8 @@ pub fn get_tasks(state: &AppState, filter: Option<TaskFilter>) -> AppResult<Vec<
     Ok(summaries)
 }
 
-/// 查询历史执行记录（按计划日期倒序，最多返回 1000 条）
+/// 查询历史执行记录（按计划日期倒序，最多返回 1000 条）。
+/// 无日期待办不进入历史记录（无计划日期可归档），完成后在「所有待办」中查看。
 pub fn get_task_history(state: &AppState, filter: Option<HistoryFilter>) -> AppResult<Vec<OccurrenceDto>> {
     let conn = state.conn()?;
     let filter = filter.unwrap_or_default();
@@ -478,7 +542,7 @@ pub fn get_task_history(state: &AppState, filter: Option<HistoryFilter>) -> AppR
 
     generate_for_all_active(&conn, today)?;
 
-    let mut clause = String::from("WHERE 1 = 1");
+    let mut clause = String::from("WHERE o.plan_date IS NOT NULL");
     let mut values: Vec<rusqlite::types::Value> = Vec::new();
 
     if let Some(task_id) = filter.task_id {
@@ -521,6 +585,8 @@ pub fn get_task_history(state: &AppState, filter: Option<HistoryFilter>) -> AppR
     for item in mapped {
         list.push(item?);
     }
+    drop(stmt);
+    occurrence_service::attach_subtasks(&conn, &mut list)?;
     Ok(list)
 }
 
@@ -613,4 +679,231 @@ pub fn get_occurrences_by_date(state: &AppState, date: &str) -> AppResult<Vec<Oc
         rusqlite::params![date_str],
         Utc::now(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::migrations;
+    use crate::models::task::{CreateTaskInput, Task, TaskFilter, UpdateTaskInput};
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    fn test_state() -> AppState {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        migrations::run(&conn).unwrap();
+        AppState {
+            db: Mutex::new(conn),
+            db_path: PathBuf::from(":memory:"),
+        }
+    }
+
+    fn create_normal(
+        state: &AppState,
+        title: &str,
+        plan_date: Option<&str>,
+        due_date: Option<&str>,
+    ) -> Task {
+        create_task(
+            state,
+            CreateTaskInput {
+                title: title.to_string(),
+                description: None,
+                plan_date: plan_date.map(str::to_string),
+                plan_time: None,
+                due_date: due_date.map(str::to_string),
+                due_time: None,
+                subtasks: vec![],
+            },
+        )
+        .unwrap()
+    }
+
+    fn update_normal(
+        state: &AppState,
+        task: &Task,
+        plan_date: Option<&str>,
+        plan_time: Option<&str>,
+        due_date: Option<&str>,
+        due_time: Option<&str>,
+    ) -> AppResult<Task> {
+        update_task(
+            state,
+            UpdateTaskInput {
+                id: task.id,
+                title: task.title.clone(),
+                description: None,
+                plan_date: plan_date.map(str::to_string),
+                plan_time: plan_time.map(str::to_string),
+                due_date: due_date.map(str::to_string),
+                due_time: due_time.map(str::to_string),
+                default_due_time: None,
+                end_date: None,
+                subtasks: None,
+            },
+        )
+    }
+
+    fn normal_occurrence_of(state: &AppState, task_id: i64) -> OccurrenceDto {
+        let summaries = get_tasks(
+            state,
+            Some(TaskFilter {
+                task_type: Some(TASK_TYPE_NORMAL),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        summaries
+            .into_iter()
+            .find(|s| s.task.id == task_id)
+            .unwrap()
+            .normal_occurrence
+            .unwrap()
+    }
+
+    #[test]
+    fn undated_task_create_and_filter() {
+        let state = test_state();
+        let undated = create_normal(&state, "随手记", None, None);
+        assert!(undated.start_date.is_none());
+        let occ = normal_occurrence_of(&state, undated.id);
+        assert!(occ.plan_date.is_none());
+        assert!(occ.due_at.is_none());
+        assert_eq!(occ.status, STATUS_TODO);
+
+        let dated = create_normal(&state, "明天做", Some("2026-12-26"), None);
+
+        let all = get_tasks(&state, None).unwrap();
+        assert_eq!(all.len(), 2);
+
+        let only_undated = get_tasks(
+            &state,
+            Some(TaskFilter {
+                undated: Some(true),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(only_undated.len(), 1);
+        assert_eq!(only_undated[0].task.id, undated.id);
+
+        let only_dated = get_tasks(
+            &state,
+            Some(TaskFilter {
+                undated: Some(false),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+        assert_eq!(only_dated.len(), 1);
+        assert_eq!(only_dated[0].task.id, dated.id);
+
+        // 无日期待办不允许设置截止日期或计划时间
+        let err = create_task(
+            &state,
+            CreateTaskInput {
+                title: "错误".into(),
+                description: None,
+                plan_date: None,
+                plan_time: None,
+                due_date: Some("2026-12-26".into()),
+                due_time: None,
+                subtasks: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("选择计划日期"));
+        let err = create_task(
+            &state,
+            CreateTaskInput {
+                title: "错误".into(),
+                description: None,
+                plan_date: None,
+                plan_time: Some("09:00".into()),
+                due_date: None,
+                due_time: None,
+                subtasks: vec![],
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("选择计划日期"));
+    }
+
+    #[test]
+    fn undated_task_excluded_from_today_overdue_calendar_and_history() {
+        let state = test_state();
+        let undated = create_normal(&state, "无日期", None, None);
+        // 完成无日期待办
+        let occ = normal_occurrence_of(&state, undated.id);
+        complete_occurrence(&state, occ.id).unwrap();
+        // 过去的日期任务（未设截止时间）未完成：按现有规则进入逾期
+        let old = create_normal(&state, "很久以前的事", Some("2020-01-01"), None);
+
+        let today = get_today_tasks(&state).unwrap();
+        assert!(today.today.iter().all(|o| o.task_id != undated.id));
+        assert!(today.overdue.iter().all(|o| o.task_id != undated.id));
+        assert!(today.overdue.iter().any(|o| o.task_id == old.id));
+
+        // 历史记录不含无日期待办（已完成也不计入）
+        let history = get_task_history(&state, None).unwrap();
+        assert!(history.iter().all(|o| o.task_id != undated.id));
+        assert!(history.iter().any(|o| o.task_id == old.id));
+
+        // 日历统计只统计有日期记录
+        let calendar = get_calendar_summary(&state, 2020, 1).unwrap();
+        let total: i64 = calendar.iter().map(|d| d.total).sum();
+        assert_eq!(total, 1);
+        let by_date = get_occurrences_by_date(&state, "2020-01-01").unwrap();
+        assert!(by_date.iter().all(|o| o.task_id != undated.id));
+    }
+
+    #[test]
+    fn schedule_between_undated_and_dated() {
+        let state = test_state();
+        let task = create_normal(&state, "任务", Some("2026-12-26"), Some("2026-12-27"));
+        assert_eq!(task.start_date.as_deref(), Some("2026-12-26"));
+        assert!(task.due_at.is_some());
+
+        // 转为无日期时不能再带截止日期 / 计划时间
+        let err = update_normal(&state, &task, None, None, Some("2026-12-27"), None).unwrap_err();
+        assert!(err.to_string().contains("选择计划日期"));
+        let err = update_normal(&state, &task, None, Some("09:00"), None, None).unwrap_err();
+        assert!(err.to_string().contains("选择计划日期"));
+
+        // 转为无日期：计划时间、截止日期/时间一并清空
+        let undated = update_normal(&state, &task, None, None, None, None).unwrap();
+        assert!(undated.start_date.is_none());
+        assert!(undated.plan_time.is_none());
+        assert!(undated.due_date.is_none());
+        assert!(undated.due_time.is_none());
+        assert!(undated.due_at.is_none());
+        let occ = normal_occurrence_of(&state, task.id);
+        assert!(occ.plan_date.is_none());
+        assert!(occ.due_at.is_none());
+
+        // 再安排回有日期 + 截止时间
+        let dated = update_normal(
+            &state,
+            &undated,
+            Some("2026-12-30"),
+            Some("08:00"),
+            Some("2026-12-31"),
+            Some("18:00"),
+        )
+        .unwrap();
+        assert_eq!(dated.start_date.as_deref(), Some("2026-12-30"));
+        assert_eq!(dated.plan_time.as_deref(), Some("08:00"));
+        assert_eq!(dated.due_date.as_deref(), Some("2026-12-31"));
+        assert_eq!(dated.due_time.as_deref(), Some("18:00"));
+        let occ = normal_occurrence_of(&state, task.id);
+        assert_eq!(occ.plan_date.as_deref(), Some("2026-12-30"));
+        assert!(occ.due_at.is_some());
+
+        // 编辑为无日期的同时清空原截止信息
+        let undated_again = update_normal(&state, &dated, None, Some(""), None, None).unwrap();
+        assert!(undated_again.due_at.is_none());
+        let occ_after = normal_occurrence_of(&state, task.id);
+        assert!(occ_after.due_at.is_none());
+    }
 }

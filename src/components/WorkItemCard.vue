@@ -1,0 +1,216 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { api } from '@/api'
+import type { WorkItem } from '@/types/workItem'
+import { useSettingsStore } from '@/stores/settingsStore'
+import { formatDateTimeCN } from '@/utils/format'
+import {
+  closedVerb,
+  isClosedStatus,
+  priorityLabel,
+  priorityTone,
+  statusLabel,
+  statusOptions,
+  statusTone,
+} from '@/utils/workItem'
+import { toast, toastError } from '@/utils/toast'
+import AppIcon from './AppIcon.vue'
+
+const props = defineProps<{ item: WorkItem; kind: number }>()
+const emit = defineEmits<{ edit: [item: WorkItem]; delete: [item: WorkItem] }>()
+
+const settings = useSettingsStore()
+const busy = ref(false)
+
+const statuses = computed(() => statusOptions(props.kind))
+const closed = computed(() => isClosedStatus(props.kind, props.item.status))
+const closedText = computed(() =>
+  props.item.closedAt
+    ? `${closedVerb(props.kind, props.item.status)} ${formatDateTimeCN(props.item.closedAt)}`
+    : '',
+)
+
+/** 卡片内快速切换状态：调用与编辑表单相同的更新接口，后端会广播事件触发列表刷新 */
+async function onStatusChange(e: Event) {
+  const select = e.target as HTMLSelectElement
+  const next = Number(select.value)
+  if (next === props.item.status) return
+  if (settings.locked || busy.value) {
+    select.value = String(props.item.status)
+    return
+  }
+  busy.value = true
+  try {
+    await api.updateWorkItem({
+      id: props.item.id,
+      title: props.item.title,
+      description: props.item.description,
+      priority: props.item.priority,
+      status: next,
+    })
+    toast(`状态已更新为「${statusLabel(props.kind, next)}」`, 'success')
+  } catch (err) {
+    select.value = String(props.item.status)
+    toastError(err, '更新状态失败')
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="card wi-card" :class="[`prio-${item.priority}`, { closed }]">
+    <div class="wi-main">
+      <div class="wi-title-row">
+        <span class="wi-title" :title="item.title">{{ item.title }}</span>
+        <span class="tag" :class="`tone-${priorityTone(item.priority)}`">{{ priorityLabel(item.priority) }}</span>
+        <span class="tag" :class="`tone-${statusTone(kind, item.status)}`">{{ statusLabel(kind, item.status) }}</span>
+      </div>
+      <p v-if="item.description" class="wi-desc">{{ item.description }}</p>
+      <div class="wi-meta">
+        <span class="meta-chip">#{{ item.id }}</span>
+        <span class="meta-chip">创建于 {{ formatDateTimeCN(item.createdAt) }}</span>
+        <span class="meta-chip">更新于 {{ formatDateTimeCN(item.updatedAt) }}</span>
+        <span v-if="closedText" class="meta-chip closed-chip">
+          <AppIcon name="check" :size="11" />{{ closedText }}
+        </span>
+      </div>
+    </div>
+
+    <div class="wi-side">
+      <select
+        class="input wi-status-select"
+        :value="item.status"
+        :disabled="settings.locked || busy"
+        :aria-label="`更改状态：${item.title}`"
+        @change="onStatusChange"
+      >
+        <option v-for="s in statuses" :key="s.value" :value="s.value">{{ s.label }}</option>
+      </select>
+      <div class="wi-actions">
+        <button class="icon-btn" type="button" title="编辑" :disabled="settings.locked" @click="emit('edit', item)">
+          <AppIcon name="edit" :size="14" />
+        </button>
+        <button class="icon-btn danger" type="button" title="删除" :disabled="settings.locked" @click="emit('delete', item)">
+          <AppIcon name="trash" :size="14" />
+        </button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.wi-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+}
+/* 高优先级 / 紧急：卡片左侧用主题色条提示 */
+.wi-card.prio-2 {
+  box-shadow: inset 3px 0 0 var(--warning), var(--shadow-card);
+}
+.wi-card.prio-3 {
+  box-shadow: inset 3px 0 0 var(--danger), var(--shadow-card);
+}
+.wi-card.closed .wi-title {
+  color: var(--text-secondary);
+}
+
+.wi-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wi-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wi-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.wi-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.wi-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 2px;
+}
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.closed-chip {
+  color: var(--text-secondary);
+}
+
+.wi-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.wi-status-select {
+  width: auto;
+  min-width: 98px;
+  height: 32px;
+  padding: 0 26px 0 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.wi-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity var(--transition);
+}
+.wi-card:hover .wi-actions,
+.wi-card:focus-within .wi-actions {
+  opacity: 1;
+}
+
+@media (max-width: 560px) {
+  .wi-card {
+    flex-direction: column;
+  }
+  .wi-side {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+}
+</style>

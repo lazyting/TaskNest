@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use crate::error::{AppError, AppResult};
 use crate::models::occurrence::{OccurrenceDto, STATUS_DONE};
 use crate::models::task::{RepeatRule, TASK_TYPE_REPEAT};
-use crate::services::overdue_service;
+use crate::services::{overdue_service, subtask_service};
 
 /// 查询执行记录时统一的 SELECT 片段（JOIN 任务表以带出标题、规则等信息）
 pub const OCCURRENCE_SELECT: &str = "SELECT o.id, o.task_id, t.title, t.description, t.task_type, t.repeat_type, t.repeat_rule, o.plan_date, t.plan_time, o.due_at, t.default_due_time, t.due_is_default, o.status, o.completed_at, o.created_at FROM task_occurrences o JOIN tasks t ON t.id = o.task_id";
@@ -57,7 +57,25 @@ pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusql
         created_at: row.get("created_at")?,
         overdue_state,
         delay_seconds,
+        subtasks: Vec::new(),
     })
+}
+
+/// 为一批执行记录批量填充子项列表（按 occurrence_id 分组，保持 sort_order 顺序）
+pub fn attach_subtasks(conn: &Connection, occurrences: &mut [OccurrenceDto]) -> AppResult<()> {
+    if occurrences.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<i64> = occurrences.iter().map(|o| o.id).collect();
+    let mut map = subtask_service::load_for_occurrences(conn, &ids)?;
+    for occ in occurrences.iter_mut() {
+        if let Some(subtasks) = map.remove(&occ.id) {
+            occ.subtasks = subtasks;
+        } else {
+            occ.subtasks.clear();
+        }
+    }
+    Ok(())
 }
 
 /// 按 WHERE 子句查询执行记录（where_clause 需以 `o.` 与 `t.` 别名引用表）
@@ -74,6 +92,8 @@ pub fn query_occurrences<P: rusqlite::Params>(
     for item in mapped {
         list.push(item?);
     }
+    drop(stmt);
+    attach_subtasks(conn, &mut list)?;
     Ok(list)
 }
 

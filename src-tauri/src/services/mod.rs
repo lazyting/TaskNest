@@ -4,3 +4,6 @@ pub mod overdue_service;
 pub mod repeat_service;
 pub mod settings_service;
 pub mod task_service;
+pub mod work_item_service;
+pub mod workspace_service;
+pub mod subtask_service;

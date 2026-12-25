@@ -26,7 +26,9 @@ use crate::models::task::{
     CreateRepeatTaskInput, CreateTaskInput, RepeatRule, TaskFilter, UpdateRepeatRuleInput,
     UpdateTaskInput, REPEAT_DAILY, REPEAT_MONTHLY, REPEAT_WEEKLY, REPEAT_YEARLY,
 };
-use crate::services::{repeat_service, task_service};
+use crate::models::subtask::UpdateSubtaskInput;
+use crate::models::work_item::{CreateWorkItemInput, UpdateWorkItemInput, WorkItemFilter};
+use crate::services::{repeat_service, subtask_service, task_service, work_item_service};
 use crate::AppState;
 
 // ---------------------------------------------------------------------------
@@ -234,6 +236,8 @@ struct ListTasksParams {
     status: Option<i64>,
     /// 在标题与描述中模糊搜索的关键词
     search: Option<String>,
+    /// 是否按日期筛选：true 只看无日期的普通待办（未安排）；false 排除无日期待办；不填为全部
+    undated: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -275,14 +279,16 @@ struct CreateTaskParams {
     title: String,
     /// 任务描述（可选）
     description: Option<String>,
-    /// 计划日期 YYYY-MM-DD（本地日期，必填）
-    plan_date: String,
-    /// 计划时间 HH:MM（可选）
+    /// 计划日期 YYYY-MM-DD（本地日期，可选；不填或空字符串表示无日期待办 / 未安排）
+    plan_date: Option<String>,
+    /// 计划时间 HH:MM（可选，需先有计划日期）
     plan_time: Option<String>,
-    /// 截止日期 YYYY-MM-DD（可选；不填不判断延期；只填日期不填时间按当天 23:59:59 截止）
+    /// 截止日期 YYYY-MM-DD（可选；需先有计划日期；不填不判断延期；只填日期不填时间按当天 23:59:59 截止）
     due_date: Option<String>,
     /// 截止时间 HH:MM（可选，需与 due_date 一起设置）
     due_time: Option<String>,
+    /// 子项标题列表（可选，一层子项，例如 ["订机票", "订酒店"]）
+    subtasks: Option<Vec<String>>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -294,7 +300,7 @@ struct UpdateTaskParams {
     title: Option<String>,
     /// 新描述（不填保持原值）
     description: Option<String>,
-    /// 普通待办：新计划日期 YYYY-MM-DD（不填保持原值）
+    /// 普通待办：新计划日期 YYYY-MM-DD（不填保持原值；传空字符串表示改为无日期待办 / 未安排，同时清除截止日期与时间）
     plan_date: Option<String>,
     /// 普通待办：新计划时间 HH:MM
     plan_time: Option<String>,
@@ -306,6 +312,31 @@ struct UpdateTaskParams {
     default_due_time: Option<String>,
     /// 周期任务：新结束日期 YYYY-MM-DD（含当天）；传空字符串表示清除结束日期
     end_date: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct CreateSubtaskParams {
+    /// 待办（普通任务）ID
+    task_id: i64,
+    /// 子项标题
+    title: String,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+struct UpdateSubtaskParams {
+    /// 子项 ID
+    id: i64,
+    /// 新标题（不填保持原值）
+    title: Option<String>,
+    /// 新的完成状态（不填保持原值）；勾选全部子项会自动完成待办，对已完成待办取消勾选会重新打开
+    done: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct SubtaskIdParams {
+    /// 子项 ID
+    id: i64,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -352,6 +383,54 @@ struct TaskIdOnlyParams {
     task_id: i64,
 }
 
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+struct ListWorkItemsParams {
+    /// 清单类型：0 问题跟进，1 想法清单；不填返回全部
+    kind: Option<i64>,
+    /// 状态筛选（问题：0 待处理 1 处理中 2 已解决 3 已关闭；想法：0 考虑中 1 计划做 2 进行中 3 完成了 4 先放着）
+    status: Option<i64>,
+    /// 优先级筛选：0 低，1 中，2 高，3 紧急
+    priority: Option<i64>,
+    /// 在标题与描述中模糊搜索的关键词
+    search: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct WorkItemIdParams {
+    /// 清单条目 ID
+    id: i64,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct CreateWorkItemParams {
+    /// 清单类型：0 问题跟进，1 想法清单
+    kind: i64,
+    /// 标题
+    title: String,
+    /// 详细描述（可选）
+    description: Option<String>,
+    /// 优先级：0 低，1 中（默认），2 高，3 紧急
+    priority: Option<i64>,
+    /// 状态（按 kind 取值）：问题 0 待处理（默认）1 处理中 2 已解决 3 已关闭；想法 0 考虑中（默认）1 计划做 2 进行中 3 完成了 4 先放着
+    status: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+struct UpdateWorkItemParams {
+    /// 清单条目 ID
+    id: i64,
+    /// 新标题（不填保持原值）
+    title: Option<String>,
+    /// 新描述（不填保持原值；传空字符串表示清空）
+    description: Option<String>,
+    /// 新优先级：0 低，1 中，2 高，3 紧急（不填保持原值）
+    priority: Option<i64>,
+    /// 新状态（不填保持原值）；进入已解决/已关闭/已完成/已搁置时记录结束时间，重新打开时清空
+    status: Option<i64>,
+}
+
 fn parse_repeat_rule(raw: Value, provided_type: Option<i64>) -> Result<(RepeatRule, i64), String> {
     let inferred = raw
         .get("type")
@@ -380,13 +459,14 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "查询任务列表（普通待办与周期任务模板），支持按任务类型、状态和关键词筛选。")]
+    #[tool(description = "查询任务列表（普通待办与周期任务模板），支持按任务类型、状态、关键词和是否无日期筛选。普通待办返回中包含子项列表（subtasks）。")]
     fn list_tasks(&self, Parameters(p): Parameters<ListTasksParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let filter = TaskFilter {
             status: p.status,
             task_type: p.task_type,
             search: p.search,
+            undated: p.undated,
         };
         let res = task_service::get_tasks(&state, Some(filter)).map_err(|e| e.to_string())?;
         pretty(&res)
@@ -400,7 +480,7 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "查询历史执行记录（最多返回 1000 条，按计划日期倒序），可按任务、日期范围和状态筛选。")]
+    #[tool(description = "查询历史执行记录（最多返回 1000 条，按计划日期倒序），可按任务、日期范围和状态筛选。无日期待办不进入历史记录。")]
     fn get_task_history(&self, Parameters(p): Parameters<HistoryParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let filter = HistoryFilter {
@@ -429,7 +509,7 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "创建普通待办。只填截止日期不填截止时间时默认按当天 23:59:59 截止；应用锁定状态下会拒绝写入。")]
+    #[tool(description = "创建普通待办（不填 plan_date 表示无日期待办 / 未安排，不进今日任务与日历也不会逾期；可附带一层子项 subtasks）。只填截止日期不填截止时间时默认按当天 23:59:59 截止；应用锁定状态下会拒绝写入。")]
     fn create_task(&self, Parameters(p): Parameters<CreateTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let input = CreateTaskInput {
@@ -439,13 +519,14 @@ impl TaskNestMcp {
             plan_time: p.plan_time,
             due_date: p.due_date,
             due_time: p.due_time,
+            subtasks: p.subtasks.unwrap_or_default(),
         };
         let task = task_service::create_task(&state, input).map_err(|e| e.to_string())?;
         self.emit("task:created", json!({ "taskId": task.id }));
         pretty(&task)
     }
 
-    #[tool(description = "修改任务：普通待办可修改标题、描述、计划日期/时间、截止日期/时间；周期任务可修改标题、描述、默认截止时间、结束日期。未提供的字段保持原值。")]
+    #[tool(description = "修改任务：普通待办可修改标题、描述、计划日期/时间、截止日期/时间（plan_date 传空字符串改为无日期待办并清空截止时间）；周期任务可修改标题、描述、默认截止时间、结束日期。未提供的字段保持原值；子项请使用 create_subtask / update_subtask / delete_subtask。")]
     fn update_task(&self, Parameters(p): Parameters<UpdateTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let existing = {
@@ -453,30 +534,44 @@ impl TaskNestMcp {
             task_service::get_task_by_id(&conn, p.id).map_err(|e| e.to_string())?
         };
         let input = if existing.task_type == crate::models::task::TASK_TYPE_NORMAL {
+            let clears_plan_date = matches!(&p.plan_date, Some(s) if s.trim().is_empty());
+            let plan_date: Option<String> = match p.plan_date {
+                Some(s) if s.trim().is_empty() => None,
+                Some(s) => Some(s),
+                None => existing.start_date.clone(),
+            };
             let due_date = match p.due_date {
                 Some(s) if s.trim().is_empty() => None,
                 Some(s) => Some(s),
+                None if clears_plan_date => None,
                 None => existing.due_date.clone(),
             };
             let mut due_time = match p.due_time {
                 Some(s) if s.trim().is_empty() => None,
                 Some(s) => Some(s),
+                None if clears_plan_date => None,
                 None => existing.due_time.clone(),
             };
-            // 清空截止日期时同时清空截止时间，避免"设置了时间但无日期"的校验错误
+            // 清空截止日期（或清空计划日期）时同时清空截止时间，避免"设置了时间但无日期"的校验错误
             if due_date.is_none() {
                 due_time = None;
             }
+            let plan_time = if clears_plan_date {
+                Some(String::new())
+            } else {
+                Some(p.plan_time.unwrap_or_else(|| existing.plan_time.clone().unwrap_or_default()))
+            };
             UpdateTaskInput {
                 id: existing.id,
                 title: p.title.unwrap_or_else(|| existing.title.clone()),
                 description: Some(p.description.unwrap_or_else(|| existing.description.clone())),
-                plan_date: Some(p.plan_date.unwrap_or_else(|| existing.start_date.clone())),
-                plan_time: Some(p.plan_time.unwrap_or_else(|| existing.plan_time.clone().unwrap_or_default())),
+                plan_date,
+                plan_time,
                 due_date,
                 due_time,
                 default_due_time: None,
                 end_date: None,
+                subtasks: None,
             }
         } else {
             let end_date = match p.end_date {
@@ -499,6 +594,7 @@ impl TaskNestMcp {
                 due_time: None,
                 default_due_time,
                 end_date,
+                subtasks: None,
             }
         };
         // 兼容空 plan_time 清空逻辑：normalize_time 将空串视为 None
@@ -603,10 +699,127 @@ impl TaskNestMcp {
             .map_err(|e| e.to_string())?;
         pretty(&res)
     }
+
+    #[tool(description = "查询问题跟进 / 想法清单条目，支持按类型（0 问题跟进，1 想法清单）、状态、优先级和关键词筛选。未结束的排在前面，并按优先级与最近更新排序。")]
+    fn list_work_items(&self, Parameters(p): Parameters<ListWorkItemsParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let conn = state.conn().map_err(|e| e.to_string())?;
+        let filter = WorkItemFilter {
+            kind: p.kind,
+            status: p.status,
+            priority: p.priority,
+            search: p.search,
+        };
+        let res = work_item_service::list_work_items(&conn, Some(filter))
+            .map_err(|e| e.to_string())?;
+        pretty(&res)
+    }
+
+    #[tool(description = "按 ID 查询单条问题跟进 / 想法清单条目。")]
+    fn get_work_item(&self, Parameters(p): Parameters<WorkItemIdParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let conn = state.conn().map_err(|e| e.to_string())?;
+        let res = work_item_service::get_work_item(&conn, p.id).map_err(|e| e.to_string())?;
+        pretty(&res)
+    }
+
+    #[tool(description = "新建问题跟进或想法清单条目。kind：0 问题跟进，1 想法清单；priority：0 低 1 中（默认）2 高 3 紧急；应用锁定状态下会拒绝写入。")]
+    fn create_work_item(&self, Parameters(p): Parameters<CreateWorkItemParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let input = CreateWorkItemInput {
+            kind: p.kind,
+            title: p.title,
+            description: p.description,
+            priority: p.priority,
+            status: p.status,
+        };
+        let item = work_item_service::create_work_item(&state, input).map_err(|e| e.to_string())?;
+        self.emit("work_item:created", json!({ "itemId": item.id, "kind": item.kind }));
+        pretty(&item)
+    }
+
+    #[tool(description = "修改问题跟进 / 想法清单条目：可修改标题、描述、优先级、状态，未提供的字段保持原值；进入已解决/已关闭/完成了/先放着时记录结束时间，重新打开时清空。应用锁定状态下会拒绝写入。")]
+    fn update_work_item(&self, Parameters(p): Parameters<UpdateWorkItemParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let existing = {
+            let conn = state.conn().map_err(|e| e.to_string())?;
+            work_item_service::get_work_item(&conn, p.id).map_err(|e| e.to_string())?
+        };
+        let input = UpdateWorkItemInput {
+            id: existing.id,
+            title: p.title.unwrap_or(existing.title),
+            description: p.description,
+            priority: p.priority,
+            status: p.status,
+        };
+        let item = work_item_service::update_work_item(&state, input).map_err(|e| e.to_string())?;
+        self.emit("work_item:updated", json!({ "itemId": item.id, "kind": item.kind }));
+        pretty(&item)
+    }
+
+    #[tool(description = "删除一条问题跟进 / 想法清单条目（无法恢复）。应用锁定状态下会拒绝写入。")]
+    fn delete_work_item(&self, Parameters(p): Parameters<WorkItemIdParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let item = work_item_service::delete_work_item(&state, p.id).map_err(|e| e.to_string())?;
+        self.emit("work_item:deleted", json!({ "itemId": item.id, "kind": item.kind }));
+        pretty(&json!({ "deleted": true, "id": item.id, "kind": item.kind }))
+    }
+
+    #[tool(description = "查询某个普通待办（一层子项）的全部子项及其完成状态。周期任务暂不支持子项。")]
+    fn list_subtasks(&self, Parameters(p): Parameters<TaskIdOnlyParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let conn = state.conn().map_err(|e| e.to_string())?;
+        let res = subtask_service::list_subtasks(&conn, p.task_id).map_err(|e| e.to_string())?;
+        pretty(&res)
+    }
+
+    #[tool(description = "为普通待办追加一个子项（一层子项，追加到末尾）。应用锁定状态下会拒绝写入。")]
+    fn create_subtask(&self, Parameters(p): Parameters<CreateSubtaskParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let subtask = subtask_service::create_subtask(&state, p.task_id, p.title)
+            .map_err(|e| e.to_string())?;
+        self.emit(
+            "task:updated",
+            json!({ "taskId": subtask.task_id, "occurrenceId": subtask.occurrence_id }),
+        );
+        pretty(&subtask)
+    }
+
+    #[tool(description = "修改子项标题和 / 或完成状态（未提供的字段保持原值）。勾选后若所有子项都完成会自动完成待办；对已完成待办取消勾选子项会重新打开待办。应用锁定状态下会拒绝写入。")]
+    fn update_subtask(&self, Parameters(p): Parameters<UpdateSubtaskParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let input = UpdateSubtaskInput {
+            id: p.id,
+            title: p.title,
+            is_done: p.done,
+        };
+        let result = subtask_service::update_subtask(&state, input).map_err(|e| e.to_string())?;
+        let event = if result.completed_parent {
+            "task:completed"
+        } else {
+            "task:updated"
+        };
+        self.emit(
+            event,
+            json!({ "taskId": result.task_id, "occurrenceId": result.occurrence_id }),
+        );
+        pretty(&result)
+    }
+
+    #[tool(description = "删除一个子项（不会改变父任务完成状态）。应用锁定状态下会拒绝写入。")]
+    fn delete_subtask(&self, Parameters(p): Parameters<SubtaskIdParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let subtask = subtask_service::delete_subtask(&state, p.id).map_err(|e| e.to_string())?;
+        self.emit(
+            "task:updated",
+            json!({ "taskId": subtask.task_id, "occurrenceId": subtask.occurrence_id }),
+        );
+        pretty(&json!({ "deleted": true, "id": subtask.id }))
+    }
 }
 
 #[rmcp::tool_handler(
     name = "tasknest",
-    instructions = "待办清单（TaskNest）本地 MCP 服务：可读取今日/所有/周期任务、日历与历史记录，并创建、修改、完成、取消、删除任务。日期使用本地日期 YYYY-MM-DD，时间使用 HH:MM。应用处于锁定状态时写操作会被拒绝。"
+    instructions = "待办清单（TaskNest）本地 MCP 服务：可读取今日/所有/周期任务、日历与历史记录，以及问题跟进 / 想法清单，并创建、修改、完成、取消、删除任务与清单条目；普通待办支持无日期（未安排）与一层子项。日期使用本地日期 YYYY-MM-DD，时间使用 HH:MM。应用处于锁定状态时写操作会被拒绝。"
 )]
 impl rmcp::ServerHandler for TaskNestMcp {}
