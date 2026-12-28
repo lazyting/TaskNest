@@ -15,8 +15,17 @@ import {
 } from '@/utils/workItem'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
+import SeqBadge from './SeqBadge.vue'
 
-const props = defineProps<{ item: WorkItem; kind: number }>()
+const props = withDefaults(
+  defineProps<{
+    item: WorkItem
+    kind: number
+    /** 列表序号；null 表示已进入终态，不显示序号 */
+    seq?: number | null
+  }>(),
+  { seq: null },
+)
 const emit = defineEmits<{ edit: [item: WorkItem]; delete: [item: WorkItem] }>()
 
 const settings = useSettingsStore()
@@ -62,6 +71,7 @@ async function onStatusChange(e: Event) {
   <div class="card wi-card" :class="[`prio-${item.priority}`, { closed }]">
     <div class="wi-main">
       <div class="wi-title-row">
+        <SeqBadge :value="seq" />
         <span class="wi-title" :title="item.title">{{ item.title }}</span>
         <span class="tag" :class="`tone-${priorityTone(item.priority)}`">{{ priorityLabel(item.priority) }}</span>
         <span class="tag" :class="`tone-${statusTone(kind, item.status)}`">{{ statusLabel(kind, item.status) }}</span>

@@ -6,6 +6,7 @@ import { api } from '@/api'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { formatDateCN, todayStr } from '@/utils/format'
+import { assignSequence, isOccurrenceCountable } from '@/utils/sequence'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import ProgressBar from '@/components/ProgressBar.vue'
@@ -37,6 +38,9 @@ watch(() => store.revision, load)
 const dateText = computed(() => formatDateCN(store.todayDate || todayStr()))
 const hasOverdue = computed(() => store.overdueItems.length > 0)
 const pendingCount = computed(() => Math.max(0, store.progress.total - store.progress.done))
+// 整页连续编号：逾期未完成在前，今日任务接着编号；已完成 / 已取消不显示序号也不占号
+const overdueSeq = computed(() => assignSequence(store.overdueItems, isOccurrenceCountable, 1))
+const todaySeq = computed(() => assignSequence(store.todayItems, isOccurrenceCountable, overdueSeq.value.next))
 
 const deleteMessage = computed(() => {
   const t = deleteTarget.value
@@ -127,6 +131,7 @@ async function confirmDelete() {
       </div>
       <TaskList
         :items="store.overdueItems"
+        :numbers="overdueSeq.numbers"
         show-date
         show-history
         empty-text="没有逾期的任务"
@@ -144,6 +149,7 @@ async function confirmDelete() {
       </div>
       <TaskList
         :items="store.todayItems"
+        :numbers="todaySeq.numbers"
         show-date
         show-history
         empty-icon="today"

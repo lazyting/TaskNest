@@ -4,6 +4,7 @@ import type { Task, TaskSummary } from '@/types/task'
 import { REPEAT_DAILY } from '@/types/task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { assignSequence, isRepeatSummaryCountable } from '@/utils/sequence'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import RepeatTaskCard from '@/components/RepeatTaskCard.vue'
@@ -34,6 +35,8 @@ watch(() => store.revision, load)
 
 const activeCount = computed(() => store.repeatTasks.filter((s) => s.task.isActive).length)
 const pausedCount = computed(() => store.repeatTasks.length - activeCount.value)
+// 整页连续编号：今日记录已完成 / 已取消的周期任务不显示序号也不占号
+const repeatSeq = computed(() => assignSequence(store.repeatTasks, isRepeatSummaryCountable, 1))
 
 const deleteMessage = computed(() => {
   const s = deleteTarget.value
@@ -107,9 +110,10 @@ async function confirmDelete() {
 
     <div v-else class="repeat-list">
       <RepeatTaskCard
-        v-for="s in store.repeatTasks"
+        v-for="(s, index) in store.repeatTasks"
         :key="s.task.id"
         :summary="s"
+        :seq="repeatSeq.numbers[index] ?? null"
         :stats="store.repeatStats[s.task.id] ?? null"
         show-stats
         @history="emit('openHistory', $event)"

@@ -5,6 +5,7 @@ import { REPEAT_DAILY, STATUS_CANCELLED, STATUS_DONE, STATUS_TODO, TASK_TYPE_NOR
 import { api } from '@/api'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
+import { assignSequence, isOccurrenceCountable, isRepeatSummaryCountable } from '@/utils/sequence'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import TaskItem from '@/components/TaskItem.vue'
@@ -79,6 +80,13 @@ const normalSummaries = computed(() =>
     .map((s) => ({ summary: s, occ: s.normalOccurrence as Occurrence })),
 )
 const repeatSummaries = computed(() => store.allTasks.filter((s) => s.task.taskType === TASK_TYPE_REPEAT))
+// 整页连续编号：普通待办在前，周期任务接着编号；已完成 / 已取消 / 今日已完成不显示序号也不占号
+const normalSeq = computed(() =>
+  assignSequence(normalSummaries.value, (item) => isOccurrenceCountable(item.occ), 1),
+)
+const repeatSeq = computed(() =>
+  assignSequence(repeatSummaries.value, isRepeatSummaryCountable, normalSeq.value.next),
+)
 const isEmpty = computed(() => normalSummaries.value.length === 0 && repeatSummaries.value.length === 0)
 const hasFilter = computed(
   () =>
@@ -233,9 +241,10 @@ function resetFilters() {
         </div>
         <div class="normal-list">
           <TaskItem
-            v-for="item in normalSummaries"
+            v-for="(item, index) in normalSummaries"
             :key="item.summary.task.id"
             :occurrence="item.occ"
+            :seq="normalSeq.numbers[index] ?? null"
             show-date
             show-history
             @edit="openEditNormal"
@@ -252,9 +261,10 @@ function resetFilters() {
           <span class="count-pill">{{ repeatSummaries.length }}</span>
         </div>
         <RepeatTaskCard
-          v-for="s in repeatSummaries"
+          v-for="(s, index) in repeatSummaries"
           :key="s.task.id"
           :summary="s"
+          :seq="repeatSeq.numbers[index] ?? null"
           @history="emit('openHistory', $event)"
           @edit-rule="ruleTarget = $event.task"
           @edit="openEditRepeat"

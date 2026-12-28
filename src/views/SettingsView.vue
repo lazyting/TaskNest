@@ -9,6 +9,7 @@ import { readImageAsDataUrl } from '@/utils/image'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import SeqBadge from '@/components/SeqBadge.vue'
 
 const settings = useSettingsStore()
 
@@ -223,6 +224,123 @@ function onBgDimInput(e: Event) {
       toastError(err, '设置背景遮罩浓度失败')
     }
   }, 200)
+}
+
+// ---------- 序号颜色 ----------
+interface SeqRule {
+  seq: number
+  seqInput: string
+  color: string
+}
+
+const seqRules = ref<SeqRule[]>([])
+const themeAccent = computed(
+  () => THEME_OPTIONS.find((t) => t.id === settings.theme)?.swatch.accent ?? '#3b82f6',
+)
+// 原生取色器需要具体色值：未自定义默认色时显示当前主题强调色
+const defaultSeqColorValue = computed(() => settings.seqColor || themeAccent.value)
+
+function syncSeqRules() {
+  seqRules.value = Object.entries(settings.seqColors ?? {})
+    .map(([key, color]) => ({ seq: Number(key), color }))
+    .filter((r) => Number.isSafeInteger(r.seq) && r.seq >= 1)
+    .sort((a, b) => a.seq - b.seq)
+    .map((r) => ({ seq: r.seq, seqInput: String(r.seq), color: r.color }))
+}
+watch(() => settings.seqColors, syncSeqRules, { immediate: true })
+
+function seqRulesToMap(rules: SeqRule[]): Record<string, string> {
+  const map: Record<string, string> = {}
+  for (const rule of rules) map[String(rule.seq)] = rule.color
+  return map
+}
+
+async function persistSeqRules(rules: SeqRule[]) {
+  try {
+    await settings.setSeqColors(seqRulesToMap(rules))
+  } catch (e) {
+    toastError(e, '保存序号颜色失败')
+    syncSeqRules()
+  }
+}
+
+async function onDefaultSeqColorChange(e: Event) {
+  if (settings.locked) return
+  const input = e.target as HTMLInputElement
+  try {
+    await settings.setSeqColor(input.value.toLowerCase())
+  } catch (err) {
+    input.value = defaultSeqColorValue.value
+    toastError(err, '保存序号颜色失败')
+  }
+}
+
+async function followThemeSeqColor() {
+  if (settings.locked) return
+  try {
+    await settings.setSeqColor('')
+  } catch (e) {
+    toastError(e, '恢复默认序号颜色失败')
+  }
+}
+
+function addSeqRule() {
+  if (settings.locked) return
+  const used = new Set(seqRules.value.map((r) => r.seq))
+  let seq = 1
+  while (used.has(seq)) seq += 1
+  const next = [
+    ...seqRules.value.map((r) => ({ ...r })),
+    { seq, seqInput: String(seq), color: settings.seqColor || themeAccent.value },
+  ].sort((a, b) => a.seq - b.seq)
+  void persistSeqRules(next)
+}
+
+function onRuleSeqChange(index: number, e: Event) {
+  const input = e.target as HTMLInputElement
+  const current = seqRules.value[index]
+  if (!current) return
+  if (settings.locked) {
+    input.value = current.seqInput
+    return
+  }
+  const raw = input.value.trim()
+  const seq = Number(raw)
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(seq) || seq < 1) {
+    toast('序号需为大于 0 的整数', 'error')
+    input.value = current.seqInput
+    return
+  }
+  if (seqRules.value.some((r, i) => i !== index && r.seq === seq)) {
+    toast(`序号 ${seq} 已配置颜色`, 'error')
+    input.value = current.seqInput
+    return
+  }
+  if (seq === current.seq) {
+    input.value = String(seq)
+    return
+  }
+  const next = seqRules.value
+    .map((r, i) => (i === index ? { ...r, seq, seqInput: String(seq) } : { ...r }))
+    .sort((a, b) => a.seq - b.seq)
+  void persistSeqRules(next)
+}
+
+function onRuleColorChange(index: number, e: Event) {
+  if (settings.locked) {
+    syncSeqRules()
+    return
+  }
+  if (!seqRules.value[index]) return
+  const color = (e.target as HTMLInputElement).value.toLowerCase()
+  const next = seqRules.value.map((r, i) => (i === index ? { ...r, color } : { ...r }))
+  void persistSeqRules(next)
+}
+
+function removeSeqRule(index: number) {
+  if (settings.locked) return
+  const next = seqRules.value.filter((_, i) => i !== index).map((r) => ({ ...r }))
+  void persistSeqRules(next)
 }
 
 // ---------- MCP 服务操作 ----------
@@ -457,6 +575,79 @@ async function confirmExit() {
             </div>
           </template>
         </div>
+      </div>
+
+      <!-- 序号颜色（紧凑内联，按序号数字全局生效） -->
+      <div class="seq-color-panel">
+        <div class="seq-color-row">
+          <span class="seq-color-title">序号颜色</span>
+          <label class="seq-default" :title="`默认序号颜色（${settings.seqColor ? '自定义' : '跟随主题强调色'}）`">
+            <input
+              class="seq-color-input"
+              type="color"
+              :value="defaultSeqColorValue"
+              :disabled="settings.locked"
+              aria-label="默认序号颜色"
+              @change="onDefaultSeqColorChange"
+            />
+            <span>默认</span>
+          </label>
+          <button
+            v-if="settings.seqColor"
+            class="seq-link-btn"
+            type="button"
+            :disabled="settings.locked"
+            @click="followThemeSeqColor"
+          >
+            跟随主题
+          </button>
+          <span class="seq-color-sep" aria-hidden="true"></span>
+          <div class="seq-rules">
+            <span v-for="(rule, index) in seqRules" :key="rule.seq" class="seq-rule-pill">
+              <input
+                class="seq-rule-seq"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                :value="rule.seqInput"
+                :disabled="settings.locked"
+                :aria-label="`序号 ${rule.seq}`"
+                :title="'序号（任意正整数）'"
+                @change="onRuleSeqChange(index, $event)"
+              />
+              <span class="seq-rule-unit">号</span>
+              <input
+                class="seq-color-input small"
+                type="color"
+                :value="rule.color"
+                :disabled="settings.locked"
+                :aria-label="`序号 ${rule.seq} 的颜色`"
+                @change="onRuleColorChange(index, $event)"
+              />
+              <span class="seq-rule-preview" aria-hidden="true"><SeqBadge :value="rule.seq" /></span>
+              <button
+                class="seq-rule-remove"
+                type="button"
+                title="删除该序号颜色"
+                :disabled="settings.locked"
+                @click="removeSeqRule(index)"
+              >
+                <AppIcon name="x" :size="11" />
+              </button>
+            </span>
+            <button
+              class="btn btn-ghost seq-add-btn"
+              type="button"
+              :disabled="settings.locked"
+              @click="addSeqRule"
+            >
+              <AppIcon name="plus" :size="12" />添加序号
+            </button>
+          </div>
+        </div>
+        <p class="seq-color-hint">
+          按序号数字全局生效；未单独设置的序号（含任意大序号）用默认色，已完成 / 已取消 / 终态不显示序号。
+        </p>
       </div>
     </div>
 
@@ -1055,6 +1246,174 @@ async function confirmExit() {
 .bg-slider-row .opacity-control {
   flex: 1;
   min-width: 0;
+}
+
+/* ---------- 序号颜色（紧凑内联） ---------- */
+.seq-color-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.seq-color-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.seq-color-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.seq-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.seq-color-input {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg-card);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  overflow: hidden;
+}
+.seq-color-input::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+.seq-color-input::-webkit-color-swatch {
+  border: none;
+  border-radius: 4px;
+}
+.seq-color-input.small {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.seq-color-input.small::-webkit-color-swatch-wrapper {
+  padding: 1px;
+}
+.seq-color-input.small::-webkit-color-swatch {
+  border-radius: 4px;
+}
+.seq-color-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.seq-link-btn {
+  padding: 0 4px;
+  font-size: 12px;
+  color: var(--accent);
+  background: transparent;
+  cursor: pointer;
+}
+.seq-link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.seq-link-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.seq-color-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+.seq-rules {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.seq-rule-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px 2px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.seq-rule-seq {
+  width: auto;
+  min-width: 26px;
+  max-width: 96px;
+  height: 22px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  field-sizing: content;
+}
+.seq-rule-seq:hover:not(:disabled),
+.seq-rule-seq:focus {
+  border-color: var(--border-strong);
+  background: var(--bg-card);
+}
+.seq-rule-seq:focus {
+  border-color: var(--accent);
+}
+.seq-rule-seq:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.seq-rule-unit {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.seq-rule-preview {
+  display: inline-flex;
+  margin: 0 1px;
+}
+.seq-rule-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--text-muted);
+  transition:
+    background var(--transition),
+    color var(--transition);
+}
+.seq-rule-remove:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.seq-rule-remove:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.seq-add-btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  gap: 3px;
+}
+.seq-color-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
 }
 
 /* ---------- MCP 服务 ---------- */

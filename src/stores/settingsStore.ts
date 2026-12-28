@@ -21,6 +21,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   mcpEnabled: false,
   mcpPort: 17321,
   mcpToken: '',
+  seqColor: '',
+  seqColors: {},
 }
 
 export const useSettingsStore = defineStore('settings', {
@@ -47,6 +49,16 @@ export const useSettingsStore = defineStore('settings', {
     mcpEnabled: (s): boolean => s.settings.mcpEnabled,
     mcpPort: (s): number => s.settings.mcpPort,
     mcpToken: (s): string => s.settings.mcpToken,
+    seqColor: (s): string => s.settings.seqColor,
+    seqColors: (s): Record<string, string> => s.settings.seqColors,
+    /** 指定序号最终使用的颜色；null 表示跟随主题强调色（CSS 变量兜底） */
+    seqColorFor:
+      (s) =>
+      (seq: number): string | null => {
+        const rule = s.settings.seqColors?.[String(seq)]
+        if (rule) return rule
+        return s.settings.seqColor || null
+      },
   },
   actions: {
     async load() {
@@ -141,6 +153,12 @@ export const useSettingsStore = defineStore('settings', {
     },
     async setMcpPort(port: number) {
       return this.update({ mcpPort: port })
+    },
+    async setSeqColor(color: string) {
+      return this.update({ seqColor: color })
+    },
+    async setSeqColors(seqColors: Record<string, string>) {
+      return this.update({ seqColors })
     },
     async regenerateMcpToken() {
       const s = await api.regenerateMcpToken()

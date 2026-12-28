@@ -9,16 +9,19 @@ import { describeOverdue } from '@/utils/overdue'
 import { formatDateTimeCN, formatMonthDay, repeatTypeLabel, todayStr } from '@/utils/format'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
+import SeqBadge from './SeqBadge.vue'
 
 const props = withDefaults(
   defineProps<{
     occurrence: Occurrence
+    /** 列表序号；null 表示该条目已完成 / 已取消，不显示序号 */
+    seq?: number | null
     compact?: boolean
     showDate?: boolean
     showActions?: boolean
     showHistory?: boolean
   }>(),
-  { compact: false, showDate: false, showActions: true, showHistory: false },
+  { seq: null, compact: false, showDate: false, showActions: true, showHistory: false },
 )
 
 const emit = defineEmits<{
@@ -130,6 +133,7 @@ async function toggleSubtask(sub: Subtask) {
 
     <div class="task-body">
       <div class="task-title-row">
+        <SeqBadge :value="seq" />
         <span class="task-title" :title="occ.title">{{ occ.title }}</span>
         <span v-if="badge && badge.label" class="tag" :class="`tone-${badge.tone}`">
           <AppIcon :name="badge.icon" :size="11" />{{ badge.label }}
@@ -323,6 +327,12 @@ async function toggleSubtask(sub: Subtask) {
 .compact .task-title {
   font-size: 13px;
   -webkit-line-clamp: 1;
+}
+.compact .seq-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 11px;
 }
 
 .task-item.done .task-title,

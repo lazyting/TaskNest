@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import type { Occurrence } from '@/types/task'
+import type { SequenceNumbers } from '@/utils/sequence'
 import TaskItem from './TaskItem.vue'
 import AppIcon from './AppIcon.vue'
 
 withDefaults(
   defineProps<{
     items: Occurrence[]
+    /** 与 items 一一对应的序号（null 表示不显示序号）；不传则不显示序号 */
+    numbers?: SequenceNumbers
     compact?: boolean
     showDate?: boolean
     showActions?: boolean
@@ -14,6 +17,7 @@ withDefaults(
     emptyText?: string
   }>(),
   {
+    numbers: undefined,
     compact: false,
     showDate: false,
     showActions: true,
@@ -34,9 +38,10 @@ const emit = defineEmits<{
   <div class="task-list" :class="{ compact }">
     <TransitionGroup name="task-fade">
       <TaskItem
-        v-for="item in items"
+        v-for="(item, index) in items"
         :key="item.id"
         :occurrence="item"
+        :seq="numbers?.[index] ?? null"
         :compact="compact"
         :show-date="showDate"
         :show-actions="showActions"

@@ -8,11 +8,22 @@ import { formatDateCN, formatPercent, statusLabel } from '@/utils/format'
 import { toneOfStatus } from '@/utils/overdue'
 import { toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
+import SeqBadge from './SeqBadge.vue'
 
-const props = withDefaults(defineProps<{ summary: TaskSummary; stats?: RepeatStatistics | null; showStats?: boolean }>(), {
-  stats: null,
-  showStats: false,
-})
+const props = withDefaults(
+  defineProps<{
+    summary: TaskSummary
+    /** 列表序号；null 表示今日记录已完成 / 已取消，不显示序号 */
+    seq?: number | null
+    stats?: RepeatStatistics | null
+    showStats?: boolean
+  }>(),
+  {
+    seq: null,
+    stats: null,
+    showStats: false,
+  },
+)
 
 const emit = defineEmits<{
   history: [taskId: number]
@@ -69,6 +80,7 @@ function togglePause() {
   <article class="repeat-card card" :class="{ paused: !task.isActive }">
     <div class="repeat-main">
       <div class="repeat-head">
+        <SeqBadge :value="seq" />
         <span class="repeat-title">{{ task.title }}</span>
         <span class="tag tone-accent"><AppIcon name="repeat" :size="11" />{{ summary.ruleText }}</span>
         <span v-if="!task.isActive" class="tag tone-warning"><AppIcon name="pause" :size="11" />已暂停</span>

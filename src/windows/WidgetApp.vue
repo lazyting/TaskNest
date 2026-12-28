@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { todayStr } from '@/utils/format'
+import { assignSequence, isOccurrenceCountable } from '@/utils/sequence'
 import { errorMessage, toast } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import AppBackground from '@/components/AppBackground.vue'
@@ -33,6 +34,10 @@ onMounted(load)
 watch(() => store.revision, load)
 
 const hasOverdue = computed(() => store.overdueItems.length > 0)
+
+// 整页连续编号：逾期未完成在前，今日任务接着编号；已完成 / 已取消不显示序号也不占号
+const overdueSeq = computed(() => assignSequence(store.overdueItems, isOccurrenceCountable, 1))
+const todaySeq = computed(() => assignSequence(store.todayItems, isOccurrenceCountable, overdueSeq.value.next))
 
 async function startAdd() {
   if (settings.locked) return
@@ -91,12 +96,13 @@ async function submitAdd() {
           <AppIcon :name="showOverdue ? 'chevronLeft' : 'chevronRight'" :size="13" class="chevron" :class="{ open: showOverdue }" />
         </button>
         <div v-if="showOverdue" class="overdue-list">
-          <TaskList :items="store.overdueItems" compact show-date :show-actions="false" empty-text="没有逾期任务" />
+          <TaskList :items="store.overdueItems" :numbers="overdueSeq.numbers" compact show-date :show-actions="false" empty-text="没有逾期任务" />
         </div>
       </div>
 
       <TaskList
         :items="store.todayItems"
+        :numbers="todaySeq.numbers"
         compact
         show-date
         :show-actions="false"

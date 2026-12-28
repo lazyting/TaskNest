@@ -29,6 +29,10 @@ export interface AppSettings {
   mcpPort: number
   /** MCP 访问令牌 */
   mcpToken: string
+  /** 序号默认颜色（小写 #rrggbb）；空字符串表示跟随主题强调色 */
+  seqColor: string
+  /** 序号单独颜色规则：序号（正整数字符串）→ 小写 #rrggbb */
+  seqColors: Record<string, string>
 }
 
 export type SettingsPatch = Partial<AppSettings>

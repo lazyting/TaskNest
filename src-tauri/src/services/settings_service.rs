@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rusqlite::Connection;
 use tauri::AppHandle;
 use tauri_plugin_autostart::ManagerExt;
@@ -61,6 +63,31 @@ fn get_opt_f64(conn: &Connection, key: &str) -> AppResult<Option<f64>> {
         .filter(|v| v.is_finite()))
 }
 
+/// 校验并规范化颜色值：仅接受 #RRGGBB（统一转为小写）
+fn normalize_hex_color(value: &str) -> Option<String> {
+    let v = value.trim();
+    if v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(v.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+/// 读取序号单独颜色规则；损坏或非法的条目会被忽略
+fn load_seq_colors(conn: &Connection) -> AppResult<BTreeMap<u64, String>> {
+    let raw = get_raw(conn, "seq_colors")?.unwrap_or_default();
+    let parsed: BTreeMap<u64, String> = serde_json::from_str(&raw).unwrap_or_default();
+    Ok(parsed
+        .into_iter()
+        .filter_map(|(seq, color)| {
+            if seq == 0 {
+                return None;
+            }
+            normalize_hex_color(&color).map(|c| (seq, c))
+        })
+        .collect())
+}
+
 /// 读取全部设置（使用默认值补齐缺失项）
 pub fn load_settings(conn: &Connection) -> AppResult<AppSettings> {
     let defaults = AppSettings::default();
@@ -108,6 +135,10 @@ pub fn load_settings(conn: &Connection) -> AppResult<AppSettings> {
         mcp_enabled: get_bool(conn, "mcp_enabled", false)?,
         mcp_port,
         mcp_token: get_raw(conn, "mcp_token")?.unwrap_or_default(),
+        seq_color: get_raw(conn, "seq_color")?
+            .and_then(|v| normalize_hex_color(&v))
+            .unwrap_or_default(),
+        seq_colors: load_seq_colors(conn)?,
     })
 }
 
@@ -170,6 +201,31 @@ pub fn apply_patch(state: &AppState, app: &AppHandle, patch: SettingsPatch) -> A
             return Err(AppError::Validation("MCP 端口需在 1024 到 65535 之间".into()));
         }
     }
+    // 序号颜色：默认色为空字符串表示跟随主题；规则只接受正整数序号与 #RRGGBB 颜色
+    let seq_color = match patch.seq_color.as_deref() {
+        Some(v) if v.trim().is_empty() => Some(String::new()),
+        Some(v) => match normalize_hex_color(v) {
+            Some(c) => Some(c),
+            None => return Err(AppError::Validation("序号颜色需为 #RRGGBB 格式".into())),
+        },
+        None => None,
+    };
+    let seq_colors = match patch.seq_colors.as_ref() {
+        Some(rules) => {
+            let mut normalized = BTreeMap::new();
+            for (seq, color) in rules {
+                if *seq == 0 {
+                    return Err(AppError::Validation("序号需为大于 0 的整数".into()));
+                }
+                let Some(c) = normalize_hex_color(color) else {
+                    return Err(AppError::Validation(format!("序号 {seq} 的颜色需为 #RRGGBB 格式")));
+                };
+                normalized.insert(*seq, c);
+            }
+            Some(normalized)
+        }
+        None => None,
+    };
 
     // 开机启动：调用系统能力（Windows 启动项 / macOS 登录启动项）
     if let Some(autostart) = patch.autostart {
@@ -236,6 +292,13 @@ pub fn apply_patch(state: &AppState, app: &AppHandle, patch: SettingsPatch) -> A
     if let Some(value) = patch.mcp_port {
         set_raw(&conn, "mcp_port", &value.to_string())?;
     }
+    if let Some(value) = seq_color {
+        set_raw(&conn, "seq_color", &value)?;
+    }
+    if let Some(rules) = seq_colors {
+        let json = serde_json::to_string(&rules)?;
+        set_raw(&conn, "seq_colors", &json)?;
+    }
 
     let updated = load_settings(&conn)?;
     // 首次开启 MCP 服务且尚无令牌时自动生成
@@ -250,4 +313,58 @@ pub fn apply_patch(state: &AppState, app: &AppHandle, patch: SettingsPatch) -> A
 /// 生成新的 MCP 访问令牌（32 位十六进制随机串）
 pub fn generate_mcp_token() -> String {
     uuid::Uuid::new_v4().simple().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn memory_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn hex_color_normalization() {
+        assert_eq!(normalize_hex_color("#A1b2C3").as_deref(), Some("#a1b2c3"));
+        assert_eq!(normalize_hex_color(" #ff0000 ").as_deref(), Some("#ff0000"));
+        assert_eq!(normalize_hex_color("#fff"), None);
+        assert_eq!(normalize_hex_color("ff0000"), None);
+        assert_eq!(normalize_hex_color("#gggggg"), None);
+        assert_eq!(normalize_hex_color(""), None);
+    }
+
+    #[test]
+    fn seq_settings_load_and_ignore_invalid_entries() {
+        let conn = memory_conn();
+        set_raw(&conn, "seq_color", "#AbCdEf").unwrap();
+        set_raw(&conn, "seq_colors", r##"{"1":"#FF0000","2":"bad","3":"#00AA00"}"##).unwrap();
+        let settings = load_settings(&conn).unwrap();
+        assert_eq!(settings.seq_color, "#abcdef");
+        assert_eq!(settings.seq_colors.get(&1).map(String::as_str), Some("#ff0000"));
+        assert_eq!(settings.seq_colors.get(&2), None);
+        assert_eq!(settings.seq_colors.get(&3).map(String::as_str), Some("#00aa00"));
+
+        set_raw(&conn, "seq_color", "not-a-color").unwrap();
+        set_raw(&conn, "seq_colors", "{bad json").unwrap();
+        let settings = load_settings(&conn).unwrap();
+        assert_eq!(settings.seq_color, "");
+        assert!(settings.seq_colors.is_empty());
+    }
+
+    #[test]
+    fn seq_settings_patch_deserialization() {
+        let patch: SettingsPatch = serde_json::from_str(
+            r##"{"seqColor":"#AABBCC","seqColors":{"1":"#ff0000","999999999":"#00ff00"}}"##,
+        )
+        .unwrap();
+        assert_eq!(patch.seq_color.as_deref(), Some("#AABBCC"));
+        let rules = patch.seq_colors.unwrap();
+        assert_eq!(rules.get(&1).map(String::as_str), Some("#ff0000"));
+        assert_eq!(rules.get(&999_999_999).map(String::as_str), Some("#00ff00"));
+    }
 }

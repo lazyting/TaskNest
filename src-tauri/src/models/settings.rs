@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_THEME: &str = "light";
@@ -49,6 +51,10 @@ pub struct AppSettings {
     pub mcp_port: u16,
     /// MCP 访问令牌（Authorization: Bearer <token>）
     pub mcp_token: String,
+    /// 序号默认颜色（小写 #rrggbb）；空字符串表示跟随主题强调色
+    pub seq_color: String,
+    /// 序号单独颜色规则：序号（正整数）→ 小写 #rrggbb；未配置的序号使用 seq_color
+    pub seq_colors: BTreeMap<u64, String>,
 }
 
 impl Default for AppSettings {
@@ -72,6 +78,8 @@ impl Default for AppSettings {
             mcp_enabled: false,
             mcp_port: DEFAULT_MCP_PORT,
             mcp_token: String::new(),
+            seq_color: String::new(),
+            seq_colors: BTreeMap::new(),
         }
     }
 }
@@ -96,4 +104,7 @@ pub struct SettingsPatch {
     pub background_widget: Option<bool>,
     pub mcp_enabled: Option<bool>,
     pub mcp_port: Option<u16>,
+    /// 传空字符串表示恢复为跟随主题强调色
+    pub seq_color: Option<String>,
+    pub seq_colors: Option<BTreeMap<u64, String>>,
 }

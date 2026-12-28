@@ -5,6 +5,7 @@ import { STATUS_CANCELLED, STATUS_DONE } from '@/types/task'
 import { api } from '@/api'
 import { useTaskStore } from '@/stores/taskStore'
 import { addDaysStr, formatDateCN, todayStr } from '@/utils/format'
+import { assignSequence, isOccurrenceCountable } from '@/utils/sequence'
 import { toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import DateInput from '@/components/DateInput.vue'
@@ -124,12 +125,19 @@ const grouped = computed(() => {
     if (arr) arr.push(o)
     else map.set(o.planDate, [o])
   }
-  return [...map.entries()].map(([date, items]) => ({
-    date,
-    items,
-    done: items.filter((i) => i.status === STATUS_DONE).length,
-    total: items.filter((i) => i.status !== STATUS_CANCELLED).length,
-  }))
+  // 整页连续编号：跨日期分组延续，已完成 / 已取消不显示序号也不占号
+  let seq = 1
+  return [...map.entries()].map(([date, items]) => {
+    const assigned = assignSequence(items, isOccurrenceCountable, seq)
+    seq = assigned.next
+    return {
+      date,
+      items,
+      numbers: assigned.numbers,
+      done: items.filter((i) => i.status === STATUS_DONE).length,
+      total: items.filter((i) => i.status !== STATUS_CANCELLED).length,
+    }
+  })
 })
 </script>
 
@@ -219,7 +227,7 @@ const grouped = computed(() => {
           <span class="group-count">完成 {{ g.done }} / {{ g.total }}</span>
         </div>
         <div class="card group-card">
-          <TaskList :items="g.items" :show-actions="false" :show-history="false" />
+          <TaskList :items="g.items" :numbers="g.numbers" :show-actions="false" :show-history="false" />
         </div>
       </div>
     </div>

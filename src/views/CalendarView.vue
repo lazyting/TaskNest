@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { DaySummary } from '@/types/task'
 import { useTaskStore } from '@/stores/taskStore'
 import { formatDateCN, parseDateStr, toDateStr, todayStr } from '@/utils/format'
+import { assignSequence, isOccurrenceCountable } from '@/utils/sequence'
 import { toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import TaskList from '@/components/TaskList.vue'
@@ -42,6 +43,8 @@ const summaryMap = computed<Record<string, DaySummary>>(() => {
 })
 
 const selectedSummary = computed(() => summaryMap.value[selected.value] ?? null)
+// 选中日期的执行记录连续编号：待办显示序号，已完成 / 已取消不显示序号也不占号
+const daySeq = computed(() => assignSequence(store.selectedOccurrences, isOccurrenceCountable, 1))
 
 function effectiveTotal(s: DaySummary): number {
   return Math.max(0, s.total - s.cancelled)
@@ -195,6 +198,7 @@ async function selectDay(date: string) {
         </div>
         <TaskList
           :items="store.selectedOccurrences"
+          :numbers="daySeq.numbers"
           :show-actions="false"
           empty-icon="calendar"
           empty-text="这一天没有任务记录"

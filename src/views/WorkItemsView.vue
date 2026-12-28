@@ -6,6 +6,7 @@ import { api } from '@/api'
 import type { WorkItem } from '@/types/workItem'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { PRIORITY_OPTIONS, kindMeta, statusOptions } from '@/utils/workItem'
+import { assignSequence, isWorkItemCountable } from '@/utils/sequence'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import WorkItemCard from '@/components/WorkItemCard.vue'
@@ -48,6 +49,10 @@ const statusTabs = computed<{ value: StatusFilter; label: string }[]>(() => [
 ])
 const hasFilter = computed(
   () => statusFilter.value !== 'all' || priorityFilter.value !== 'all' || !!search.value.trim(),
+)
+// 整页连续编号：未进入终态的条目参与编号，终态（已解决 / 已关闭 / 完成了 / 先放着）不显示序号
+const itemSeq = computed(() =>
+  assignSequence(items.value, (item) => isWorkItemCountable(props.kind, item), 1),
 )
 const deleteMessage = computed(() => {
   const item = deleteTarget.value
@@ -208,10 +213,11 @@ function resetFilters() {
 
     <div v-else class="wi-list">
       <WorkItemCard
-        v-for="item in items"
+        v-for="(item, index) in items"
         :key="item.id"
         :item="item"
         :kind="kind"
+        :seq="itemSeq.numbers[index] ?? null"
         @edit="openEdit"
         @delete="askDelete"
       />
