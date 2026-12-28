@@ -141,6 +141,16 @@ fn load_settings_for_events(app: &tauri::AppHandle) -> AppResult<models::setting
 
 pub fn run() {
     let app = tauri::Builder::default()
+        // 单实例：必须最先注册。重复启动时由已运行实例唤起主窗口，新进程立即退出
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // 回调在主线程的窗口消息处理中执行，转到异步线程再创建/聚焦窗口，避免阻塞事件处理
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = open_main_internal(&app) {
+                    eprintln!("唤起主窗口失败: {e}");
+                }
+            });
+        }))
         .manage(mcp::McpManager::default())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .setup(|app| {
@@ -270,6 +280,7 @@ pub fn run() {
             open_widget,
             hide_widget,
             open_main_window,
+            start_window_drag,
             set_window_top,
             set_window_size,
             set_window_position,

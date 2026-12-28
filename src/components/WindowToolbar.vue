@@ -49,13 +49,27 @@ async function hideWidget() {
     toastError(e, '隐藏桌面组件失败')
   }
 }
+
+/**
+ * 拖动窗口：不用 Tauri 的 data-tauri-drag-region（Windows 下拖拽状态可能永久卡死导致无法拖动），
+ * 改由后端直接发送系统标题栏拖动消息。
+ */
+function startDrag(e: MouseEvent) {
+  if (e.button !== 0) return
+  const target = e.target instanceof Element ? e.target : null
+  if (target?.closest('button, a, input, select, textarea, label, [role="button"]')) return
+  e.preventDefault()
+  api.startWindowDrag('widget').catch(() => {
+    /* 拖动启动失败无需提示，下次按下鼠标会再次尝试 */
+  })
+}
 </script>
 
 <template>
-  <header class="widget-header" data-tauri-drag-region>
-    <div class="widget-heading" data-tauri-drag-region>
-      <span class="widget-date" data-tauri-drag-region>{{ dateText }}</span>
-      <span class="widget-sub" data-tauri-drag-region>今日待办</span>
+  <header class="widget-header" @mousedown="startDrag">
+    <div class="widget-heading">
+      <span class="widget-date">{{ dateText }}</span>
+      <span class="widget-sub">今日待办</span>
     </div>
     <div class="widget-tools">
       <button
@@ -96,6 +110,7 @@ async function hideWidget() {
   gap: 8px;
   padding: 12px 12px 8px 14px;
   cursor: default;
+  user-select: none;
 }
 .widget-heading {
   display: flex;

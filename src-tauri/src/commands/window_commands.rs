@@ -161,6 +161,56 @@ pub async fn open_main_window(app: AppHandle) -> AppResult<()> {
     open_main_internal(&app)
 }
 
+/// 开始拖动窗口（默认悬浮组件）。
+/// Windows 下绕开 tao 内置的 start_dragging：其 dragging 标志只在 WM_EXITSIZEMOVE 时复位，
+/// 若拖动请求（经 IPC 异步到达）在鼠标松开后才被处理，Windows 不会进入移动循环，
+/// 该标志会永久保持 true，导致此后所有拖动都静默失效（tao issue #1470）。
+/// 这里直接发送 WM_NCLBUTTONDOWN(HTCAPTION)，不依赖该标志，并在鼠标已松开时忽略请求。
+#[tauri::command]
+pub async fn start_window_drag(app: AppHandle, window_label: Option<String>) -> AppResult<()> {
+    let target = window_label.unwrap_or_else(|| WIDGET_LABEL.to_string());
+    let Some(window) = app.get_webview_window(&target) else {
+        return Ok(());
+    };
+
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, ReleaseCapture, VK_LBUTTON,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetCursorPos, PostMessageW, HTCAPTION, WM_NCLBUTTONDOWN,
+        };
+
+        let hwnd = window.hwnd()?;
+        // HWND 指针不是 Send，转成整数再移入主线程闭包
+        let hwnd_raw = hwnd.0 as isize;
+        app.run_on_main_thread(move || unsafe {
+            let hwnd = hwnd_raw as HWND;
+            // 左键已松开：忽略迟到的拖动请求
+            let pressed = (GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000) != 0;
+            if !pressed {
+                return;
+            }
+            let mut pos = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut pos) == 0 {
+                return;
+            }
+            let lparam = (((pos.y as i16 as u16) as usize) << 16 | ((pos.x as i16 as u16) as usize)) as LPARAM;
+            ReleaseCapture();
+            PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as WPARAM, lparam);
+        })?;
+    }
+
+    #[cfg(not(windows))]
+    {
+        window.start_dragging()?;
+    }
+
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // 窗口属性控制
 // ---------------------------------------------------------------------------

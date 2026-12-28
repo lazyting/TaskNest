@@ -81,6 +81,7 @@ export const api = {
   openWidget: () => invoke<void>('open_widget'),
   hideWidget: () => invoke<void>('hide_widget'),
   openMainWindow: () => invoke<void>('open_main_window'),
+  startWindowDrag: (windowLabel: string) => invoke<void>('start_window_drag', { windowLabel }),
   setWindowTop: (windowLabel: string, top: boolean) => invoke<AppSettings>('set_window_top', { windowLabel, top }),
   setWindowSize: (windowLabel: string, width: number, height: number) =>
     invoke<void>('set_window_size', { windowLabel, width, height }),
