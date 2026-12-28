@@ -7,14 +7,14 @@
 
 ## 下载与安装
 
-- **最新版本**：[v0.3.2](https://github.com/lazyting/TaskNest/releases/tag/v0.3.2)
+- **最新版本**：[v0.3.3](https://github.com/lazyting/TaskNest/releases/tag/v0.3.3)
 - **覆盖安装/升级**：已安装旧版本时直接运行新安装包即可，安装器会检测已安装版本并默认沿用原安装目录；升级过程不会删除 `todo.db` 与 `backgrounds/` 数据（建议安装前先从托盘退出程序）。
-- **Windows x64 安装包**：[`tasknest_0.3.2_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.2/tasknest_0.3.2_x64-setup.exe)（约 2.38 MB）
-  SHA-256：`af79507d495d0c818084b9b398183bc173ddc5c4f9b7aa805be6ce0312a16d2d`
+- **Windows x64 安装包**：[`tasknest_0.3.3_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.3/tasknest_0.3.3_x64-setup.exe)（约 2.39 MB）
+  SHA-256：`a3716407a3e3d0ec46149719c23329599306feaf4c64b5dfbf9af23e2aba42d3`
 
 安装步骤：
 
-1. 双击 `tasknest_0.3.2_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
+1. 双击 `tasknest_0.3.3_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
 2. 默认安装到 `%LOCALAPPDATA%\tasknest`（路径和快捷方式均为纯 ASCII）；界面内产品名显示为「待办清单」。
 3. 安装完成后桌面与开始菜单会生成 `tasknest` 快捷方式，直接运行即可。
 4. 系统要求：Windows 10 / 11 x64，以及 WebView2 Runtime（Windows 11 自带；缺失时安装程序会自动下载安装）。
@@ -47,6 +47,7 @@
 - **锁定**：透明遮罩层，内容清晰可见但禁止编辑/删除/完成/切换视图/修改设置，只保留解锁入口；悬浮组件锁定时仍可拖动。
 - **主题**：Light / Dark / Mint / Warm 四套主题，两个窗口实时同步；界面日期统一为「年/月/日」中文格式。
 - **自定义背景图**：在主题之上叠加自定义背景图（PNG / JPG / WebP / BMP，≤ 8 MB，超大图片前端自动缩放到 2560px 以内）；支持背景图不透明度（0%～100%）、主题色遮罩（0%～90%，保证文字可读）、适应方式（铺满 / 适应）以及是否在悬浮组件显示；带透明通道的 PNG / WebP 在主窗口透出主题底色、在悬浮组件透出桌面，悬浮组件整体透明度 0% 时连背景图一起透明。图片保存在数据目录 `backgrounds/`，不写入数据库。
+- **列表序号与序号颜色**：今日待办、所有待办、周期任务、问题跟进、想法清单、日历选中日期、历史记录与悬浮组件中，未完成条目标题前显示序号；从 1 开始、上不封顶，同一页面多个分组整页连续编号（逾期接今日、普通待办接周期任务），已完成 / 已取消 / 终态条目不显示序号、不占用序号且保持原位置。设置页「外观主题」卡片底部提供紧凑的序号颜色面板：可自定义默认颜色（或跟随主题强调色），并按需为任意正整数序号添加单独颜色规则（按序号数字全局生效，未配置的序号使用默认色）；使用原生取色器，不引入第三方组件。
 - **MCP 服务**：设置页可开启本地 MCP（Streamable HTTP）服务，仅监听 `127.0.0.1` 且必须携带访问令牌，默认关闭；关闭时完全不监听端口。开启后 Claude Desktop / Claude Code 等 MCP 客户端可查询与操作任务（含无日期待办与一层子项）、问题跟进与想法清单（共 26 个工具，复用现有 Rust service 与 SQLite 数据，变更通过事件实时同步到界面）；应用锁定时拒绝写操作；支持自定义端口与重新生成令牌，自动校验 Host / Origin（仅回环地址、拒绝浏览器 Origin）。
 - **窗口与托盘**：关闭主窗口 / 隐藏悬浮组件即销毁对应 WebView 释放内存，全部关闭后托盘常驻（约 30 MB）；系统托盘菜单、开机启动开关。
 - **数据位置**：`todo.db` 保存在程序（安装）目录；设置页「数据位置」展示实际路径。
@@ -174,6 +175,13 @@ flowchart LR
 - 设置项（`app_settings`）：`background_image`（`backgrounds/` 下的文件名）、`background_opacity`（0~1）、`background_dim`（0~0.9）、`background_fit`（`cover` / `contain`）、`background_widget`（是否在悬浮组件显示）。
 - 上传：前端隐藏 `<input type="file">` 读取图片，超大或超分辨率图片经 canvas 等比缩放到 2560px 以内并压缩；以 data URL 交给 `save_background_image`。后端校验 MIME、文件头（PNG/JPG/WebP/BMP）与大小（≤ 8 MB）后写入数据目录 `backgrounds/bg.<ext>`，清理旧的 `bg.*` 并广播 `settings:changed` / `background:changed`；`get_background_image` 返回 data URL，`remove_background_image` 删除文件并清空设置。图片不进入数据库与安装包。
 - 显示：`AppBackground.vue` 在主窗口 `.main-shell` 与悬浮组件 `.widget-shell` 内绘制两层（背景图层 + `color-mix(var(--bg) ...)` 主题色遮罩层），壳层 `isolation: isolate`、背景层 `z-index: -1`；主窗口开启背景图时卡片与侧栏 88% 不透明以透出背景；悬浮组件背景图与遮罩的透明度乘以现有 `--window-opacity`，0% 时保持全透明。读取时禁止路径穿越。
+
+### 列表序号与序号颜色
+
+- 编号工具：`src/utils/sequence.ts` 的 `assignSequence` 按当前显示顺序分配从 1 开始的连续序号，不可计数条目返回 `null` 且不占用序号；同一页面跨分组通过 `next` 延续编号（今日待办：逾期 → 今日；所有待办：普通待办 → 周期任务；历史记录跨日期分组延续）。筛选后按当前显示结果重新编号。
+- 计数规则：待办执行记录仅 `status = 待办`（已完成 / 已取消不参与）；周期任务按今日执行记录判断（今日已完成 / 已取消不参与，今日无安排仍参与）；问题跟进 / 想法清单以 `isClosedStatus` 判断终态（已解决 / 已关闭 / 完成了 / 先放着不参与）。
+- 展示组件：`SeqBadge.vue` 读取 `settingsStore.seqColorFor(seq)`：单独规则 > 默认颜色 > 主题强调色（CSS 变量兜底 `--seq-color` / `--accent`），徽标背景由 `color-mix` 按 14% 生成。
+- 存储与校验：`app_settings` 中 `seq_color`（空表示跟随主题，或 `#rrggbb`）与 `seq_colors`（JSON 对象：序号 → `#rrggbb`）；后端仅接受小写化后的 `#RRGGBB` 与正整数序号，损坏或非法条目加载时忽略；设置变化通过 `settings:changed` 同步到主窗口与悬浮组件。设置页仅为已配置的序号生成规则行，序号可填任意正整数（前 `Number.isSafeInteger`、后端 `u64`），因此没有序号上限，也不会为未配置的大序号占用存储。
 
 ### MCP 服务
 
@@ -372,7 +380,8 @@ window:open-main  window:close-main
 - ✅ 待办无日期与一层子项：`cargo test --lib` 共 24 个测试通过（新增迁移 005/006 结构检查与 v4 旧库升级保留数据 / 外键检查、3 个无日期待办测试、8 个子项测试：创建内嵌 DTO、全部勾选自动完成、取消勾选重新打开、手动完成与已取消父任务规则、编辑同步保留完成状态、单子项增删改、校验与周期任务限制、级联删除、锁定拒绝写入）；`pnpm typecheck` 与 `pnpm build` 通过；界面经 WebView2 远程调试自动化验证（所有待办新建未安排待办与子项、日期筛选、勾选联动自动完成 / 重新打开、无日期完成记录不进入历史、编辑子项改名 / 删除 / 新增并保留完成状态、安排日期后进入今日待办、悬浮组件显示子项进度、历史记录只读展示、日期清除按钮、删除清理）。新增的 9 个 MCP 工具（问题/想法 5 个 + 子项 4 个，共 26 个）尚未做 HTTP 联调验证。
 - ✅ v0.3.1 修复验证：对 release 构建做实机输入模拟——连续快速点击悬浮组件标题栏后再拖动，窗口准确移动且可重复拖动，位置正确持久化；重复启动安装包时新进程退出码 0，已运行实例的主窗口被唤起并置于前台（主窗口已关闭时可重新创建）。`pnpm typecheck`、`cargo check` 通过。
 - ✅ v0.3.2 修复验证：在测试副本中模拟 MCP 启动时端口被占用——启动 6 秒后 `mcp_enabled` 仍保持 `true`（不再被静默改写）；释放端口后约 5 秒后台重试成功监听，`initialize` 返回 HTTP 200；`cargo test --lib` 24 个测试通过。
-- ✅ 构建与安装：release 构建通过（v0.3.2 NSIS 安装包 2.38 MB）；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.2.0、v0.3.0、v0.3.1、v0.3.2 安装包已发布到 GitHub Release。
+- ✅ v0.3.3 列表序号与序号颜色：`pnpm typecheck`、`pnpm build` 通过；`cargo test --lib` 27 个测试通过（新增 3 个序号颜色加载/校验/反序列化测试）；实机编译运行验证：今日待办未完成项显示 1～4 徽标、历史记录跨日期分组连续编号且已完成项无序号、设置页序号颜色面板保持「外观主题」卡片底部一行紧凑布局，点击添加序号规则后正确保存为 `seq_colors={"1":"#3b82f6"}`。
+- ✅ 构建与安装：release 构建通过（v0.3.3 NSIS 安装包 2.39 MB）；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.3.3 安装包已发布到 GitHub Release（历史版本 Release 已清理，仓库仅保留最新版）。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
 - 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试。
-- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.2 的 Windows 安装包为本地打包后上传。
+- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.3 的 Windows 安装包为本地打包后上传。
