@@ -128,6 +128,33 @@ pub fn sync_with_settings(app: &AppHandle, port: u16, token: String, enabled: bo
     manager.start(app.clone(), port, token)
 }
 
+/// 启动时 MCP 绑定端口失败（如端口被其他程序临时占用）后的后台重试：
+/// 每 2 秒按最新设置重试一次，最多约 2 分钟；期间用户关闭 MCP 则立即停止。
+/// 不会修改 mcp_enabled 设置，避免静默关闭用户开启的 MCP 服务。
+pub fn retry_start_in_background(app: AppHandle) {
+    std::thread::spawn(move || {
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_secs(2));
+            let settings = {
+                let state = app.state::<AppState>();
+                let Ok(conn) = state.conn() else {
+                    return;
+                };
+                match crate::services::settings_service::load_settings(&conn) {
+                    Ok(settings) => settings,
+                    Err(_) => return,
+                }
+            };
+            if !settings.mcp_enabled {
+                return;
+            }
+            if sync_with_settings(&app, settings.mcp_port, settings.mcp_token.clone(), true).is_ok() {
+                return;
+            }
+        }
+    });
+}
+
 async fn serve_http(
     std_listener: std::net::TcpListener,
     app: AppHandle,

@@ -209,10 +209,10 @@ pub fn run() {
             };
             if let Some((port, token)) = mcp_state {
                 if let Err(e) = mcp::sync_with_settings(&handle, port, token, true) {
-                    eprintln!("启动 MCP 服务失败: {e}");
-                    if let Ok(conn) = app.state::<AppState>().conn() {
-                        let _ = services::settings_service::set_raw(&conn, "mcp_enabled", "false");
-                    }
+                    // 端口可能被其他程序临时占用：保留用户的 mcp_enabled 设置并在后台重试，
+                    // 不再静默关闭 MCP（避免用户偏好被永久改掉）
+                    eprintln!("启动 MCP 服务失败，将稍后重试: {e}");
+                    mcp::retry_start_in_background(handle.clone());
                 }
             }
             Ok(())

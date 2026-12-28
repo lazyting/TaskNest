@@ -33,22 +33,26 @@ pub async fn save_app_settings(
     state: State<'_, AppState>,
     patch: SettingsPatch,
 ) -> AppResult<AppSettings> {
+    // 只有本次保存涉及 MCP 开关或端口时才同步 MCP 服务，避免修改其他设置时误触发/回滚 MCP
+    let mcp_changed = patch.mcp_enabled.is_some() || patch.mcp_port.is_some();
     let settings = settings_service::apply_patch(&state, &app, patch)?;
     // 按设置同步 MCP 服务：开启/修改端口或令牌时启动或重启，关闭时停止
-    if let Err(e) = crate::mcp::sync_with_settings(
-        &app,
-        settings.mcp_port,
-        settings.mcp_token.clone(),
-        settings.mcp_enabled,
-    ) {
-        // 启动失败（如端口被占用）：回滚 MCP 开关，避免界面显示已开启但服务未运行
-        if let Ok(conn) = state.conn() {
-            let _ = settings_service::set_raw(&conn, "mcp_enabled", "false");
-            if let Ok(reverted) = settings_service::load_settings(&conn) {
-                emit_settings_events(&app, &reverted);
+    if mcp_changed {
+        if let Err(e) = crate::mcp::sync_with_settings(
+            &app,
+            settings.mcp_port,
+            settings.mcp_token.clone(),
+            settings.mcp_enabled,
+        ) {
+            // 启动失败（如端口被占用）：回滚 MCP 开关，避免界面显示已开启但服务未运行
+            if let Ok(conn) = state.conn() {
+                let _ = settings_service::set_raw(&conn, "mcp_enabled", "false");
+                if let Ok(reverted) = settings_service::load_settings(&conn) {
+                    emit_settings_events(&app, &reverted);
+                }
             }
+            return Err(e);
         }
-        return Err(e);
     }
     // 置顶状态同步到已创建的悬浮组件窗口
     if let Some(window) = app.get_webview_window("widget") {
