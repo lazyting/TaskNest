@@ -7,14 +7,14 @@
 
 ## 下载与安装
 
-- **最新版本**：[v0.3.0](https://github.com/lazyting/TaskNest/releases/tag/v0.3.0)
+- **最新版本**：[v0.3.1](https://github.com/lazyting/TaskNest/releases/tag/v0.3.1)
 - **覆盖安装/升级**：已安装旧版本时直接运行新安装包即可，安装器会检测已安装版本并默认沿用原安装目录；升级过程不会删除 `todo.db` 与 `backgrounds/` 数据（建议安装前先从托盘退出程序）。
-- **Windows x64 安装包**：[`tasknest_0.3.0_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.0/tasknest_0.3.0_x64-setup.exe)（约 2.38 MB）
-  SHA-256：`da1b0a3c9800deb1145bfeb33176ef0a64266215a53a1b4014a19208d6b94dab`
+- **Windows x64 安装包**：[`tasknest_0.3.1_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.1/tasknest_0.3.1_x64-setup.exe)（约 2.38 MB）
+  SHA-256：`e1289e51debbdc1daf5e7ddff53047db4e80eb2ac84f26cf5e15125df9171e26`
 
 安装步骤：
 
-1. 双击 `tasknest_0.3.0_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
+1. 双击 `tasknest_0.3.1_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
 2. 默认安装到 `%LOCALAPPDATA%\tasknest`（路径和快捷方式均为纯 ASCII）；界面内产品名显示为「待办清单」。
 3. 安装完成后桌面与开始菜单会生成 `tasknest` 快捷方式，直接运行即可。
 4. 系统要求：Windows 10 / 11 x64，以及 WebView2 Runtime（Windows 11 自带；缺失时安装程序会自动下载安装）。
@@ -245,7 +245,8 @@ flowchart LR
 ### 窗口与托盘
 
 - `main`：完整管理窗口，由 Rust 创建。点击关闭按钮不退出程序，而是销毁主窗口 WebView 释放内存；再次打开（托盘或悬浮组件展开按钮）时重新创建。
-- `widget`：桌面悬浮组件，运行时创建。无边框、透明、可拖动（顶部标题区域）、可缩放、可置顶、不占任务栏；拖动/缩放结束后防抖保存位置尺寸；点击隐藏时保存位置尺寸并销毁窗口与 WebView，再次显示时重建恢复。
+- `widget`：桌面悬浮组件，运行时创建。无边框、透明、可拖动（顶部工具栏除按钮外均可拖动）、可缩放、可置顶、不占任务栏；拖动/缩放结束后防抖保存位置尺寸；点击隐藏时保存位置尺寸并销毁窗口与 WebView，再次显示时重建恢复。拖动由后端 `start_window_drag` 命令直接发送 Windows 系统标题栏拖动消息（不经过 Tauri/tao 的 `start_dragging`，避免其 dragging 状态在鼠标先松开时永久卡死导致无法拖动）。
+- 单实例：通过 `tauri-plugin-single-instance` 保证只有一个进程；重复启动（如再次双击快捷方式）时新进程立即退出，由已运行实例唤起主窗口（主窗口已关闭则重新创建）。
 - 所有窗口关闭/隐藏后，通过 `RunEvent::ExitRequested` 拦截自动退出，应用继续以系统托盘常驻；只有托盘菜单或设置页的「退出程序」调用 `app.exit(0)` 才真正退出。
 - 托盘菜单：打开主窗口 / 显示桌面组件 / 隐藏桌面组件 / 锁定·解锁 / 退出程序；左键单击托盘图标打开主窗口。
 - 开机启动通过 `tauri-plugin-autostart` 调用系统启动项（Windows 启动项 / macOS 登录启动项）。
@@ -369,7 +370,8 @@ window:open-main  window:close-main
 - ✅ 后端：完整功能与边界经运行期 API 验证（截止日期/时间拆分与默认 23:59:59、快速添加今日截止、每月多条短月回退、每年农历春节/端午/中秋与万年历一致、农历三十小月回退、超过 5 条被拒绝等）；MCP 服务经实际启动应用 + HTTP 联调验证（initialize、tools/list（v0.2.0 时为 17 个工具）、创建/完成/取消/修改/删除、周期任务创建/统计/暂停恢复、无令牌与错误令牌 401、跨域 Origin 403）；背景图解码/存储单元测试通过，上传/预览/滑杆/适应方式/悬浮组件显示/移除经 WebView2 自动化验证。
 - ✅ 问题跟进 / 想法清单（去术语化）：`cargo test --lib`（含 9 个清单单元测试：迁移种子、创建默认值与归属字段、类型隔离、终态 `closed_at`、状态/优先级/标题校验、排序筛选、部分更新与删除、锁定拒绝写入）通过；界面经 WebView2 远程调试自动化验证（导航更名、状态标签「考虑中 / 计划做 / 进行中 / 完成了 / 先放着」、新建想法、快速切换状态与结束时间、删除等）。
 - ✅ 待办无日期与一层子项：`cargo test --lib` 共 24 个测试通过（新增迁移 005/006 结构检查与 v4 旧库升级保留数据 / 外键检查、3 个无日期待办测试、8 个子项测试：创建内嵌 DTO、全部勾选自动完成、取消勾选重新打开、手动完成与已取消父任务规则、编辑同步保留完成状态、单子项增删改、校验与周期任务限制、级联删除、锁定拒绝写入）；`pnpm typecheck` 与 `pnpm build` 通过；界面经 WebView2 远程调试自动化验证（所有待办新建未安排待办与子项、日期筛选、勾选联动自动完成 / 重新打开、无日期完成记录不进入历史、编辑子项改名 / 删除 / 新增并保留完成状态、安排日期后进入今日待办、悬浮组件显示子项进度、历史记录只读展示、日期清除按钮、删除清理）。新增的 9 个 MCP 工具（问题/想法 5 个 + 子项 4 个，共 26 个）尚未做 HTTP 联调验证。
-- ✅ 构建与安装：release 构建通过（v0.3.0 NSIS 安装包 2.38 MB）；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.2.0、v0.3.0 安装包已发布到 GitHub Release。
+- ✅ v0.3.1 修复验证：对 release 构建做实机输入模拟——连续快速点击悬浮组件标题栏后再拖动，窗口准确移动且可重复拖动，位置正确持久化；重复启动安装包时新进程退出码 0，已运行实例的主窗口被唤起并置于前台（主窗口已关闭时可重新创建）。`pnpm typecheck`、`cargo check` 通过。
+- ✅ 构建与安装：release 构建通过（v0.3.1 NSIS 安装包 2.38 MB）；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.2.0、v0.3.0、v0.3.1 安装包已发布到 GitHub Release。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
 - 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试。
-- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.0 的 Windows 安装包为本地打包后上传。
+- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.1 的 Windows 安装包为本地打包后上传。
