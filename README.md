@@ -7,14 +7,14 @@
 
 ## 下载与安装
 
-- **最新版本**：[v0.3.1](https://github.com/lazyting/TaskNest/releases/tag/v0.3.1)
+- **最新版本**：[v0.3.2](https://github.com/lazyting/TaskNest/releases/tag/v0.3.2)
 - **覆盖安装/升级**：已安装旧版本时直接运行新安装包即可，安装器会检测已安装版本并默认沿用原安装目录；升级过程不会删除 `todo.db` 与 `backgrounds/` 数据（建议安装前先从托盘退出程序）。
-- **Windows x64 安装包**：[`tasknest_0.3.1_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.1/tasknest_0.3.1_x64-setup.exe)（约 2.38 MB）
-  SHA-256：`e1289e51debbdc1daf5e7ddff53047db4e80eb2ac84f26cf5e15125df9171e26`
+- **Windows x64 安装包**：[`tasknest_0.3.2_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.2/tasknest_0.3.2_x64-setup.exe)（约 2.38 MB）
+  SHA-256：`af79507d495d0c818084b9b398183bc173ddc5c4f9b7aa805be6ce0312a16d2d`
 
 安装步骤：
 
-1. 双击 `tasknest_0.3.1_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
+1. 双击 `tasknest_0.3.2_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
 2. 默认安装到 `%LOCALAPPDATA%\tasknest`（路径和快捷方式均为纯 ASCII）；界面内产品名显示为「待办清单」。
 3. 安装完成后桌面与开始菜单会生成 `tasknest` 快捷方式，直接运行即可。
 4. 系统要求：Windows 10 / 11 x64，以及 WebView2 Runtime（Windows 11 自带；缺失时安装程序会自动下载安装）。
@@ -177,7 +177,7 @@ flowchart LR
 
 ### MCP 服务
 
-- 传输与协议：`rmcp 3.x` 的 `StreamableHttpService` + `axum` 本地 HTTP 服务，仅绑定 `127.0.0.1`（默认端口 17321，可改 1024~65535）。`McpManager` 管理运行句柄与取消令牌；开启/修改端口/重新生成令牌时重启服务，关闭时停止；启动时若设置中 `mcp_enabled=true` 自动恢复。
+- 传输与协议：`rmcp 3.x` 的 `StreamableHttpService` + `axum` 本地 HTTP 服务，仅绑定 `127.0.0.1`（默认端口 17321，可改 1024~65535）。`McpManager` 管理运行句柄与取消令牌；开启/修改端口/重新生成令牌时重启服务，关闭时停止；启动时若设置中 `mcp_enabled=true` 自动恢复。若启动时绑定端口失败（如被其他程序临时占用），不会关闭 `mcp_enabled` 设置，而是在后台每 2 秒重试（最多约 2 分钟，期间用户关闭 MCP 即停止）；仅当本次设置保存涉及 `mcp_enabled` / `mcp_port` 时才同步 MCP 服务，修改其他设置不会影响 MCP。
 - 鉴权与安全：所有请求需携带 `Authorization: Bearer <mcp_token>`（或 `?token=<mcp_token>`），否则 401；令牌为 32 位随机十六进制串，首次开启自动生成，可在设置页复制或重新生成。rmcp 校验 Host 仅允许回环地址，并强制 Origin 校验（携带浏览器 Origin 的请求返回 403，防 DNS rebinding）。写操作复用各 service 的 `ensure_unlocked`，应用锁定时返回"应用已锁定"错误；不暴露主题、透明度、窗口位置等界面设置。
 - 工具（26 个）：查询 `get_today_tasks`、`list_tasks`、`get_task`、`get_task_history`、`get_calendar_summary`、`get_occurrences_by_date`、`get_repeat_statistics`；写入 `create_task`、`update_task`、`delete_task`、`complete_occurrence`、`undo_occurrence`、`cancel_occurrence`、`create_repeat_task`、`update_repeat_rule`、`pause_repeat_task`、`resume_repeat_task`。问题跟进 / 想法清单：查询 `list_work_items`、`get_work_item`；写入 `create_work_item`、`update_work_item`、`delete_work_item`。待办子项：查询 `list_subtasks`；写入 `create_subtask`、`update_subtask`、`delete_subtask`。写操作后发出与界面命令相同的 `task:*` / `work_item:*` 事件，界面实时刷新。
 
@@ -371,7 +371,8 @@ window:open-main  window:close-main
 - ✅ 问题跟进 / 想法清单（去术语化）：`cargo test --lib`（含 9 个清单单元测试：迁移种子、创建默认值与归属字段、类型隔离、终态 `closed_at`、状态/优先级/标题校验、排序筛选、部分更新与删除、锁定拒绝写入）通过；界面经 WebView2 远程调试自动化验证（导航更名、状态标签「考虑中 / 计划做 / 进行中 / 完成了 / 先放着」、新建想法、快速切换状态与结束时间、删除等）。
 - ✅ 待办无日期与一层子项：`cargo test --lib` 共 24 个测试通过（新增迁移 005/006 结构检查与 v4 旧库升级保留数据 / 外键检查、3 个无日期待办测试、8 个子项测试：创建内嵌 DTO、全部勾选自动完成、取消勾选重新打开、手动完成与已取消父任务规则、编辑同步保留完成状态、单子项增删改、校验与周期任务限制、级联删除、锁定拒绝写入）；`pnpm typecheck` 与 `pnpm build` 通过；界面经 WebView2 远程调试自动化验证（所有待办新建未安排待办与子项、日期筛选、勾选联动自动完成 / 重新打开、无日期完成记录不进入历史、编辑子项改名 / 删除 / 新增并保留完成状态、安排日期后进入今日待办、悬浮组件显示子项进度、历史记录只读展示、日期清除按钮、删除清理）。新增的 9 个 MCP 工具（问题/想法 5 个 + 子项 4 个，共 26 个）尚未做 HTTP 联调验证。
 - ✅ v0.3.1 修复验证：对 release 构建做实机输入模拟——连续快速点击悬浮组件标题栏后再拖动，窗口准确移动且可重复拖动，位置正确持久化；重复启动安装包时新进程退出码 0，已运行实例的主窗口被唤起并置于前台（主窗口已关闭时可重新创建）。`pnpm typecheck`、`cargo check` 通过。
-- ✅ 构建与安装：release 构建通过（v0.3.1 NSIS 安装包 2.38 MB）；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.2.0、v0.3.0、v0.3.1 安装包已发布到 GitHub Release。
+- ✅ v0.3.2 修复验证：在测试副本中模拟 MCP 启动时端口被占用——启动 6 秒后 `mcp_enabled` 仍保持 `true`（不再被静默改写）；释放端口后约 5 秒后台重试成功监听，`initialize` 返回 HTTP 200；`cargo test --lib` 24 个测试通过。
+- ✅ 构建与安装：release 构建通过（v0.3.2 NSIS 安装包 2.38 MB）；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.2.0、v0.3.0、v0.3.1、v0.3.2 安装包已发布到 GitHub Release。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
 - 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试。
-- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.1 的 Windows 安装包为本地打包后上传。
+- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.2 的 Windows 安装包为本地打包后上传。
