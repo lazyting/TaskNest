@@ -7,14 +7,14 @@
 
 ## 下载与安装
 
-- **最新版本**：[v0.3.4](https://github.com/lazyting/TaskNest/releases/tag/v0.3.4)
+- **最新版本**：[v0.3.5](https://github.com/lazyting/TaskNest/releases/tag/v0.3.5)
 - **覆盖安装/升级**：已安装旧版本时直接运行新安装包即可，安装器会检测已安装版本并默认沿用原安装目录；升级过程不会删除 `todo.db` 与 `backgrounds/` 数据（建议安装前先从托盘退出程序）。
-- **Windows x64 安装包**：[`tasknest_0.3.4_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.4/tasknest_0.3.4_x64-setup.exe)（约 2.49 MB）
-  SHA-256：`c5cb1ef5dc31c9776903ac1b3c849f5d76703248578706bd5aa64e079b370e7c`
+- **Windows x64 安装包**：[`tasknest_0.3.5_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.5/tasknest_0.3.5_x64-setup.exe)（约 2.50 MB）
+  SHA-256：`30db6e01bae3722100f0b8068499ed9a2d1c0c838b91d834fc37205f1fbed8ed`
 
 安装步骤：
 
-1. 双击 `tasknest_0.3.4_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
+1. 双击 `tasknest_0.3.5_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
 2. 默认安装到 `%LOCALAPPDATA%\tasknest`（路径和快捷方式均为纯 ASCII）；界面内产品名显示为「待办清单」。
 3. 安装完成后桌面与开始菜单会生成 `tasknest` 快捷方式，直接运行即可。
 4. 系统要求：Windows 10 / 11 x64，以及 WebView2 Runtime（Windows 11 自带；缺失时安装程序会自动下载安装）。
@@ -40,6 +40,7 @@
   - 问题跟进状态：待处理 → 处理中 → 已解决 / 已关闭；想法清单状态：考虑中 → 计划做 → 进行中 → 完成了 / 先放着；进入终态自动记录结束时间，重新打开时清空
   - 优先级：低 / 中 / 高 / 紧急（默认「中」），高与紧急在卡片左侧以主题色条提示
   - 目前为**单人模式**：数据归属内置的「个人空间」与本地成员；表结构与服务层已按工作空间 / 成员隔离并预留创建人、负责人字段，后续可平滑扩展团队协作（见下文「问题跟进与想法清单」）
+  - **想法转待办**：想法卡片提供「转待办」入口，打开已预填的待办表单（标题、描述沿用想法原值，描述中以 `- `、`* `、`• ` 开头的列表行解析为子项，默认无日期待办），保存后建立关联并在卡片显示「已转待办 #N · 待办中 / 已完成 / 已取消」；一条想法可转多条待办，不改变想法状态（见下文「问题跟进与想法清单」）
 - **完成与延期**：记录实际完成时间，由 Rust 后端统一判断提前完成 / 按时完成 / 延期完成 / 逾期待办并计算时长。
 - **日历与历史**：月历每个日期格展示农历（初一显示月名如「十一月」，其余显示日名如「初八」）；历史记录支持按任务、状态、日期范围筛选并统计按时/延期/逾期数量。
 - **桌面悬浮组件**：今日日期、完成进度、今日清单、快速完成、快速新增（快速添加的待办默认今日 23:59:59 截止）、逾期未完成折叠列表；可拖动、可缩放、可置顶。
@@ -49,7 +50,7 @@
 - **自定义背景图**：在主题之上叠加自定义背景图（PNG / JPG / WebP / BMP，≤ 8 MB，超大图片前端自动缩放到 2560px 以内）；支持背景图不透明度（0%～100%）、主题色遮罩（0%～90%，保证文字可读）、适应方式（铺满 / 适应）以及是否在悬浮组件显示；带透明通道的 PNG / WebP 在主窗口透出主题底色、在悬浮组件透出桌面，悬浮组件整体透明度 0% 时连背景图一起透明。图片保存在数据目录 `backgrounds/`，不写入数据库。
 - **列表序号与序号颜色**：今日待办、所有待办、周期任务、问题跟进、想法清单、日历选中日期、历史记录与悬浮组件中，未完成条目标题前显示序号；从 1 开始、上不封顶，同一页面多个分组整页连续编号（逾期接今日、普通待办接周期任务），已完成 / 已取消 / 终态条目不显示序号、不占用序号且保持原位置。设置页「外观主题」卡片底部提供紧凑的序号颜色面板：可自定义默认颜色（或跟随主题强调色），并按需为任意正整数序号添加单独颜色规则（按序号数字全局生效，未配置的序号使用默认色）；使用原生取色器，不引入第三方组件。
 - **提醒**：普通待办与周期任务都可设置提醒，提前量完全自定义。「提前时长」按明确截止时间（周期任务为默认截止时间）提前任意天/小时/分钟；「指定时刻」在截止日期（无截止日期时用计划日期）前 N 天的本地 HH:MM 提醒；上限 365 天，无日期待办不能设提醒。Rust 后台每 20 秒检查一次，包含尚未生成的未来周期记录前瞻；同一拍到点的多条提醒合并为一次。到点后打开桌面组件（不抢占焦点）并让组件窗口左右抖动，组件顶部显示提醒卡片，可完成、稍后提醒（5/10/30 分钟）或忽略，锁定时只禁用完成；错过 24 小时内且仍未完成的补发。Windows 同时发送系统通知（多条合并为一条），macOS / Linux 预留平台适配分支；提醒依赖程序保持运行。设置页「提醒」卡片可开关桌面组件提醒 / 系统通知；MCP 创建与更新任务支持 `reminder` 参数。
-- **MCP 服务**：设置页可开启本地 MCP（Streamable HTTP）服务，仅监听 `127.0.0.1` 且必须携带访问令牌，默认关闭；关闭时完全不监听端口。开启后 Claude Desktop / Claude Code 等 MCP 客户端可查询与操作任务（含无日期待办与一层子项）、问题跟进与想法清单（共 26 个工具，复用现有 Rust service 与 SQLite 数据，变更通过事件实时同步到界面）；应用锁定时拒绝写操作；支持自定义端口与重新生成令牌，自动校验 Host / Origin（仅回环地址、拒绝浏览器 Origin）。
+- **MCP 服务**：设置页可开启本地 MCP（Streamable HTTP）服务，仅监听 `127.0.0.1` 且必须携带访问令牌，默认关闭；关闭时完全不监听端口。开启后 Claude Desktop / Claude Code 等 MCP 客户端可查询与操作任务（含无日期待办与一层子项）、问题跟进与想法清单（共 27 个工具，含 `convert_work_item_to_task` 转待办并建立关联，复用现有 Rust service 与 SQLite 数据，变更通过事件实时同步到界面）；应用锁定时拒绝写操作；支持自定义端口与重新生成令牌，自动校验 Host / Origin（仅回环地址、拒绝浏览器 Origin）。服务级 `instructions` 与清单工具描述中写明描述书写约定与转待办默认解析规则。
 - **窗口与托盘**：关闭主窗口 / 隐藏悬浮组件即销毁对应 WebView 释放内存，全部关闭后托盘常驻（约 30 MB）；系统托盘菜单、开机启动开关。
 - **数据位置**：`todo.db` 保存在程序（安装）目录；设置页「数据位置」展示实际路径。
 
@@ -97,7 +98,7 @@ flowchart LR
 │   │   ├── RepeatSelector.vue          周期规则选择器（多条日期、公历/农历）
 │   │   ├── RuleEditModal.vue           修改未来重复规则
 │   │   ├── RepeatTaskCard.vue          周期任务卡片（含统计）
-│   │   ├── WorkItemCard.vue            问题跟进 / 想法卡片（快速切换状态）
+│   │   ├── WorkItemCard.vue            问题跟进 / 想法卡片（快速切换状态、想法转待办与关联待办徽章）
 │   │   ├── WorkItemForm.vue            新建 / 编辑问题或想法
 │   │   ├── DateInput.vue               中文「年/月/日」日期输入（可选日期支持清除）
 │   │   ├── ProgressBar.vue             今日进度条
@@ -123,7 +124,9 @@ flowchart LR
     │   ├── 003_repeat_rules_multi.sql  周期规则多条日期与农历（数据由程序迁移）
     │   ├── 004_work_items.sql          问题跟进 / 想法清单、工作空间与成员（团队预留）
     │   ├── 005_unscheduled_tasks.sql    普通待办计划日期允许为空（无日期待办，重建表保留数据）
-    │   └── 006_task_subtasks.sql        待办一层子项表 task_subtasks
+    │   ├── 006_task_subtasks.sql        待办一层子项表 task_subtasks
+    │   ├── 007_reminders.sql            提醒规则与提醒去重 / 稍后提醒表
+    │   └── 008_task_source_work_item.sql 待办来源清单条目 source_work_item_id（转待办关联）
     └── src/
         ├── main.rs / lib.rs            启动入口、状态、托盘、窗口事件与退出拦截
         ├── mcp.rs                      内嵌本地 MCP 服务（rmcp + axum，Streamable HTTP）
@@ -195,7 +198,8 @@ flowchart LR
 
 - 传输与协议：`rmcp 3.x` 的 `StreamableHttpService` + `axum` 本地 HTTP 服务，仅绑定 `127.0.0.1`（默认端口 17321，可改 1024~65535）。`McpManager` 管理运行句柄与取消令牌；开启/修改端口/重新生成令牌时重启服务，关闭时停止；启动时若设置中 `mcp_enabled=true` 自动恢复。若启动时绑定端口失败（如被其他程序临时占用），不会关闭 `mcp_enabled` 设置，而是在后台每 2 秒重试（最多约 2 分钟，期间用户关闭 MCP 即停止）；仅当本次设置保存涉及 `mcp_enabled` / `mcp_port` 时才同步 MCP 服务，修改其他设置不会影响 MCP。
 - 鉴权与安全：所有请求需携带 `Authorization: Bearer <mcp_token>`（或 `?token=<mcp_token>`），否则 401；令牌为 32 位随机十六进制串，首次开启自动生成，可在设置页复制或重新生成。rmcp 校验 Host 仅允许回环地址，并强制 Origin 校验（携带浏览器 Origin 的请求返回 403，防 DNS rebinding）。写操作复用各 service 的 `ensure_unlocked`，应用锁定时返回"应用已锁定"错误；不暴露主题、透明度、窗口位置等界面设置。
-- 工具（26 个）：查询 `get_today_tasks`、`list_tasks`、`get_task`、`get_task_history`、`get_calendar_summary`、`get_occurrences_by_date`、`get_repeat_statistics`；写入 `create_task`、`update_task`、`delete_task`、`complete_occurrence`、`undo_occurrence`、`cancel_occurrence`、`create_repeat_task`、`update_repeat_rule`、`pause_repeat_task`、`resume_repeat_task`。问题跟进 / 想法清单：查询 `list_work_items`、`get_work_item`；写入 `create_work_item`、`update_work_item`、`delete_work_item`。待办子项：查询 `list_subtasks`；写入 `create_subtask`、`update_subtask`、`delete_subtask`。写操作后发出与界面命令相同的 `task:*` / `work_item:*` 事件，界面实时刷新。
+- 工具（27 个）：查询 `get_today_tasks`、`list_tasks`、`get_task`、`get_task_history`、`get_calendar_summary`、`get_occurrences_by_date`、`get_repeat_statistics`；写入 `create_task`、`update_task`、`delete_task`、`complete_occurrence`、`undo_occurrence`、`cancel_occurrence`、`create_repeat_task`、`update_repeat_rule`、`pause_repeat_task`、`resume_repeat_task`。问题跟进 / 想法清单：查询 `list_work_items`、`get_work_item`（均含 `linkedTasks`）；写入 `create_work_item`、`update_work_item`、`delete_work_item`、`convert_work_item_to_task`。待办子项：查询 `list_subtasks`；写入 `create_subtask`、`update_subtask`、`delete_subtask`。写操作后发出与界面命令相同的 `task:*` / `work_item:*` 事件，界面实时刷新。
+- 描述书写约定与转待办规则（写在服务级 `instructions` 及 `create_work_item` / `update_work_item` / `convert_work_item_to_task` 工具描述中）：清单描述建议每条具体要点单独一行以 `- ` 开头，来源说明（如「合并原 …：」）与备注用普通行；`convert_work_item_to_task(work_item_id, title?, description?, subtasks?, plan_date?, ...)` 中 `title` / `description` 不传沿用条目原值，`subtasks` 不传或传 `null` 时解析描述中以 `- `、`* `、`• ` 开头的行（每行截断到 200 字、最多 50 条，说明行与备注行不算），传入数组（可为空）则完全以传入为准，适合由 agent 把需求改写成可执行步骤后再转待办。
 
 ### 问题跟进与想法清单
 
@@ -211,6 +215,11 @@ flowchart LR
   - 优先级 `0` 低、`1` 中（默认）、`2` 高、`3` 紧急；标题必填（≤ 200 字符），描述可选（≤ 5000 字符）。
   - 列表排序：未结束的在前；同组内按优先级从高到低，其次按 `updated_at` 倒序。筛选支持 `kind` / `status` / `priority` / `search`（标题与描述模糊匹配）。
   - 写操作（新建 / 修改 / 删除）与待办一致：受 `ensure_unlocked` 锁定校验保护；后端写入后广播 `work_item:created/updated/deleted` 事件（payload 含 `itemId` 与 `kind`），打开的清单视图短防抖后自动刷新。
+- **想法转待办（关联待办）**：
+  - 入口：想法卡片操作区的「转待办」按钮（界面仅对想法清单 `kind = 1` 展示；后端按 `work_item_id` 实现，问题跟进同样可用）。点击后调用 `get_work_item_task_draft` 获取预填草稿并打开现有 `TaskForm`（标题「转为待办」、默认无日期待办、顶部提示来源），可在表单中修改标题 / 描述 / 子项 / 计划与截止日期 / 提醒后保存，调用 `convert_work_item_to_task`。
+  - 默认映射：标题、描述沿用条目原值；待办没有优先级字段，优先级不带入。子项由 `work_item_service::extract_subtask_titles` 从描述解析：行首去除空白后以 `- `、`* `、`• ` 开头的行去掉标记并 trim 作为一条，空内容忽略，说明行（如「合并原 …：」「对应原 12：」）、备注与普通段落不算；单条超过 200 字截断，最多 50 条。没有列表行的描述（如纯文字想法）解析结果为空，由用户手填。前端表单提交时始终显式传入子项数组（可为空），不再触发默认解析。
+  - 关联存储：`tasks.source_work_item_id`（迁移 008，可空外键指向 `work_items(id) ON DELETE SET NULL`，索引 `idx_tasks_source_work_item`）。一条条目可转多条待办；`get_work_item` / `list_work_items` 返回 `linkedTasks`（`id`、`title`、`status`、`planDate`，按待办 id 升序），卡片元信息区显示「已转待办 #N · 待办中 / 已完成 / 已取消」（状态取自执行记录，可悬停查看待办标题）。删除待办仅移除关联；删除条目时待办保留、来源自动置空。
+  - 不自动改变条目状态（不做完成 / 重开联动）；转换受 `ensure_unlocked` 保护，成功后广播 `task:created` + `work_item:updated`。
 - **单人模式与团队扩展预留**：
   - 表 `workspaces`（`kind`：`0` 个人空间、`1` 团队空间预留）与 `workspace_members`（`display_name`、`is_current`）由迁移 004 内置一条种子数据：个人空间 `#1` 与本地成员 `#1`（「我」）。
   - `services/workspace_service.rs::current_context` 是唯一解析当前操作身份（`workspace_id` + `member_id`）的入口；`work_item_service` 的所有查询都带 `workspace_id` 条件，新建时写入 `created_by`、`assignee_id`（单人模式默认均为本地成员）与 `workspace_id`。
@@ -327,7 +336,7 @@ pnpm tauri build --no-bundle                             # 仅编译 release 可
 
 | 表 | 说明 |
 | --- | --- |
-| `tasks` | 任务主表（普通任务与周期任务模板）。PRD 建议字段外补充：`plan_time`、`due_at`（截止时间 UTC ISO）、`due_date` / `due_time` / `due_is_default`（迁移 002）、`last_generated_date`（补齐游标）、`paused_at`；`start_date` 可为 `NULL`（普通无日期待办，迁移 005） |
+| `tasks` | 任务主表（普通任务与周期任务模板）。PRD 建议字段外补充：`plan_time`、`due_at`（截止时间 UTC ISO）、`due_date` / `due_time` / `due_is_default`（迁移 002）、`last_generated_date`（补齐游标）、`paused_at`；`start_date` 可为 `NULL`（普通无日期待办，迁移 005）；`source_work_item_id`（来源清单条目，迁移 008，`ON DELETE SET NULL`） |
 | `task_occurrences` | 执行记录表；唯一索引 `idx_task_occurrence_unique(task_id, plan_date)`（`plan_date` 可为 `NULL` 表示未安排，迁移 005）；外键 `ON DELETE CASCADE` |
 | `task_subtasks` | 待办一层子项（`occurrence_id`、`title`、`is_done`、`done_at`、`sort_order`，迁移 006）；外键指向 `task_occurrences(id) ON DELETE CASCADE` |
 | `app_settings` | `always_on_top` `opacity` `window_width` `window_height` `window_x` `window_y` `theme` `locked` `widget_enabled` `autostart` |
@@ -347,7 +356,7 @@ pnpm tauri build --no-bundle                             # 仅编译 release 可
 | 待办管理 | `create_task` `update_task` `delete_task` `get_task` `get_tasks` `get_today_tasks` `complete_occurrence` `undo_occurrence` `cancel_occurrence` `get_task_history` `get_calendar_summary` `get_occurrences_by_date` |
 | 周期任务 | `create_repeat_task` `update_repeat_rule` `pause_repeat_task` `resume_repeat_task` `generate_occurrences` `get_repeat_statistics` |
 | 待办子项 | `list_subtasks` `create_subtask` `update_subtask` `delete_subtask`（子项勾选联动父任务完成 / 重新打开） |
-| 问题跟进 / 想法清单 | `create_work_item` `update_work_item` `delete_work_item` `get_work_item` `list_work_items` |
+| 问题跟进 / 想法清单 | `create_work_item` `update_work_item` `delete_work_item` `get_work_item` `list_work_items` `get_work_item_task_draft` `convert_work_item_to_task` |
 | 设置与数据 | `get_app_settings` `save_app_settings` `get_data_dir` `exit_app` |
 | 桌面控制 | `open_widget` `hide_widget` `open_main_window` `set_window_top` `set_window_size` `set_window_position` `set_window_opacity` `set_locked` |
 
@@ -390,7 +399,8 @@ window:open-main  window:close-main
 - ✅ v0.3.2 修复验证：在测试副本中模拟 MCP 启动时端口被占用——启动 6 秒后 `mcp_enabled` 仍保持 `true`（不再被静默改写）；释放端口后约 5 秒后台重试成功监听，`initialize` 返回 HTTP 200；`cargo test --lib` 24 个测试通过。
 - ✅ v0.3.3 列表序号与序号颜色：`pnpm typecheck`、`pnpm build` 通过；`cargo test --lib` 27 个测试通过（新增 3 个序号颜色加载/校验/反序列化测试）；实机编译运行验证：今日待办未完成项显示 1～4 徽标、历史记录跨日期分组连续编号且已完成项无序号、设置页序号颜色面板保持「外观主题」卡片底部一行紧凑布局，点击添加序号规则后正确保存为 `seq_colors={"1":"#3b82f6"}`。
 - ✅ v0.3.4 提醒功能：`cargo test --lib` 38 个测试通过（新增提醒规则校验/解析/前瞻、已有记录 / 未来周期记录 / 稍后提醒三来源收集、抢占幂等与释放、提前完成补建记录、锁定规则、队列与 MCP 参数解析）；`pnpm typecheck`、`pnpm build` 通过；开发版实机由用户验证桌面组件提醒卡片、抖动弹窗、合并提醒与系统通知；release 安装包静默升级安装成功（版本信息 0.3.4，原有 `todo.db` 与 `backgrounds/` 保留）。
-- ✅ 构建与安装：release 构建通过（v0.3.4 NSIS 安装包 2.49 MB，MSI 3.42 MiB）；v0.3.4 安装包已发布到 GitHub Release。
+- ✅ 想法转待办与弹框交互（v0.3.5）：`cargo test --lib` 41 个测试通过（新增迁移 008 结构检查、`extract_subtask_titles` 解析规则测试（`- ` / `* ` / `• `、说明行与备注忽略、截断 200 字、最多 50 条）、转待办默认值与显式覆盖、多条关联与关联待办状态汇总、删除条目 / 删除待办清理关联、锁定拒绝写入）；`pnpm typecheck` 与 `pnpm build` 通过；表单类弹框（待办 / 想法 / 周期规则）点击遮罩不再关闭、保存中 Esc 与关闭按钮不生效，确认弹框保留点遮罩 / Esc 取消并在忙碌时禁止关闭。已构建 `tasknest_0.3.5_x64-setup.exe`（2.50 MiB）并静默覆盖安装到本机（升级前备份 `todo.db`）：启动后 `schema_version` 自动迁移到 8、原有 13 条清单与 11 条待办保留；MCP 服务 version 0.3.5，`tools/list` 返回 27 个工具含 `convert_work_item_to_task`，`instructions` 含描述书写约定，`list_work_items` 返回 `linkedTasks`。界面尚未做 WebView2 自动化验证。
+- ✅ 构建与安装：release 构建通过（v0.3.5 NSIS 安装包 2.50 MB；v0.3.4 安装包 2.49 MB，MSI 3.42 MiB）；v0.3.4 安装包已发布到 GitHub Release，v0.3.5 已本地构建并静默升级安装。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
 - 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试；macOS / Linux 的系统通知仅预留平台分支，未实机接入。
 - `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.4 的 Windows 安装包为本地打包后上传。
