@@ -77,6 +77,8 @@ export interface Task {
   isActive: boolean
   lastGeneratedDate: string | null
   pausedAt: string | null
+  /** 来源清单条目（问题跟进 / 想法清单的 id）；由清单条目转待办时写入，否则为 null */
+  sourceWorkItemId: number | null
   createdAt: string
   updatedAt: string
 }

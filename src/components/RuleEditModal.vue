@@ -28,7 +28,7 @@ watch(
 )
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) emit('close')
+  if (e.key === 'Escape' && props.open && !saving.value) emit('close')
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
@@ -62,11 +62,11 @@ async function save() {
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div v-if="open && task" class="modal-backdrop" @click.self="emit('close')">
+      <div v-if="open && task" class="modal-backdrop">
         <div class="modal-card" role="dialog" aria-modal="true" aria-label="修改重复规则">
           <div class="modal-head">
             <h2 class="modal-title">修改重复规则</h2>
-            <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
+            <button class="icon-btn" type="button" aria-label="关闭" :disabled="saving" @click="emit('close')">
               <AppIcon name="x" :size="18" />
             </button>
           </div>

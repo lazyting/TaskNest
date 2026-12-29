@@ -270,6 +270,8 @@ pub fn run() {
             delete_work_item,
             get_work_item,
             list_work_items,
+            get_work_item_task_draft,
+            convert_work_item_to_task,
             // 设置与数据管理
             get_app_settings,
             save_app_settings,

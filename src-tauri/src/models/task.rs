@@ -15,7 +15,7 @@ pub const REPEAT_MONTHLY: i64 = 3;
 pub const REPEAT_YEARLY: i64 = 4;
 
 /// 读取 tasks 表时统一使用的列清单（列名与 `task_from_row` 对应）
-pub const TASK_SELECT_COLUMNS: &str = "id, title, description, task_type, repeat_type, repeat_rule, start_date, end_date, plan_time, due_at, default_due_time, is_active, last_generated_date, paused_at, created_at, updated_at, due_date, due_time, due_is_default, reminder";
+pub const TASK_SELECT_COLUMNS: &str = "id, title, description, task_type, repeat_type, repeat_rule, start_date, end_date, plan_time, due_at, default_due_time, is_active, last_generated_date, paused_at, created_at, updated_at, due_date, due_time, due_is_default, reminder, source_work_item_id";
 
 /// 提醒规则提前量的最大天数
 pub const MAX_REMINDER_DAYS: u32 = 365;
@@ -288,6 +288,8 @@ pub struct Task {
     pub is_active: bool,
     pub last_generated_date: Option<String>,
     pub paused_at: Option<String>,
+    /// 来源清单条目（问题跟进 / 想法清单的 work_items.id）；由清单条目转待办时写入，普通待办之外的记录为 None
+    pub source_work_item_id: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -366,6 +368,7 @@ pub fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         is_active: row.get::<_, i64>("is_active")? != 0,
         last_generated_date: row.get("last_generated_date")?,
         paused_at: row.get("paused_at")?,
+        source_work_item_id: row.get("source_work_item_id")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })

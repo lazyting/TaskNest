@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue'
 import AppIcon from './AppIcon.vue'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     open: boolean
     title?: string
@@ -15,12 +16,23 @@ withDefaults(
 )
 
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
+
+/** 确认类弹框：点击遮罩 / 按 Esc 等同于「取消」（安全方向）；忙碌中不允许关闭 */
+function cancelIfIdle() {
+  if (props.open && !props.busy) emit('cancel')
+}
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') cancelIfIdle()
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div v-if="open" class="modal-backdrop" @click.self="emit('cancel')">
+      <div v-if="open" class="modal-backdrop" @click.self="cancelIfIdle">
         <div class="modal-card confirm-card" role="alertdialog" aria-modal="true">
           <div class="confirm-head">
             <div class="confirm-icon" :class="{ danger }">

@@ -205,7 +205,16 @@ fn generate_for_all_active(conn: &Connection, today: NaiveDate) -> AppResult<()>
 pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> {
     let mut conn = state.conn()?;
     settings_service::ensure_unlocked(&conn)?;
+    create_task_on_conn(&mut conn, input, None)
+}
 
+/// 在已获取的数据库连接上创建普通待办（`source_work_item_id` 记录来源清单条目）；
+/// 调用方需已完成锁定校验并持有连接锁。供 `create_task` 与清单条目转待办复用。
+pub(crate) fn create_task_on_conn(
+    conn: &mut Connection,
+    input: CreateTaskInput,
+    source_work_item_id: Option<i64>,
+) -> AppResult<Task> {
     let title = normalize_title(&input.title)?;
     let description = input.description.unwrap_or_default().trim().to_string();
     let plan_date = normalize_plan_date(input.plan_date)?;
@@ -219,8 +228,8 @@ pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> 
 
     let tx = conn.transaction()?;
     tx.execute(
-        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, plan_time, due_at, due_date, due_time, due_is_default, reminder, is_active, created_at, updated_at) VALUES (?1, ?2, 0, 0, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?10)",
-        rusqlite::params![title, description, plan_date, plan_time, due_at, due_date, due_time, due_default_flag, reminder, now],
+        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, plan_time, due_at, due_date, due_time, due_is_default, reminder, is_active, source_work_item_id, created_at, updated_at) VALUES (?1, ?2, 0, 0, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?11, ?10, ?10)",
+        rusqlite::params![title, description, plan_date, plan_time, due_at, due_date, due_time, due_default_flag, reminder, now, source_work_item_id],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute(
@@ -231,7 +240,7 @@ pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> 
     subtask_service::sync_subtasks_tx(&tx, occurrence_id, &subtask_drafts, &now)?;
     tx.commit()?;
 
-    get_task_by_id(&conn, id)
+    get_task_by_id(conn, id)
 }
 
 /// 修改任务：普通待办同时更新其执行记录的计划日期、截止时间与子项；

@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { api } from '@/api'
-import type { WorkItem } from '@/types/workItem'
+import type { WorkItem, WorkItemTaskDraft } from '@/types/workItem'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { PRIORITY_OPTIONS, kindMeta, statusOptions } from '@/utils/workItem'
 import { assignSequence, isWorkItemCountable } from '@/utils/sequence'
@@ -11,6 +11,7 @@ import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import WorkItemCard from '@/components/WorkItemCard.vue'
 import WorkItemForm from '@/components/WorkItemForm.vue'
+import TaskForm from '@/components/TaskForm.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 const props = defineProps<{ kind: number }>()
@@ -38,6 +39,12 @@ const formOpen = ref(false)
 const editingItem = ref<WorkItem | null>(null)
 const deleteTarget = ref<WorkItem | null>(null)
 const deleting = ref(false)
+
+// 想法转待办：读取后端预填草稿后打开待办表单
+const convertOpen = ref(false)
+const convertSource = ref<WorkItem | null>(null)
+const convertDraft = ref<WorkItemTaskDraft | null>(null)
+let preparingConvert = false
 
 let searchTimer: number | undefined
 let reloadTimer: number | undefined
@@ -148,6 +155,32 @@ function onSaved() {
   load()
 }
 
+async function openConvert(item: WorkItem) {
+  if (settings.locked || preparingConvert) return
+  preparingConvert = true
+  try {
+    const draft = await api.getWorkItemTaskDraft(item.id)
+    convertDraft.value = draft
+    convertSource.value = item
+    convertOpen.value = true
+  } catch (e) {
+    toastError(e, `读取${meta.value.itemName}失败`)
+  } finally {
+    preparingConvert = false
+  }
+}
+
+const convertHint = computed(() => {
+  const item = convertSource.value
+  if (!item) return ''
+  return `来自${meta.value.itemName} #${item.id}「${item.title}」，保存后自动关联（不改变${meta.value.itemName}状态）`
+})
+
+function onConvertSaved() {
+  convertOpen.value = false
+  load()
+}
+
 function resetFilters() {
   statusFilter.value = 'all'
   priorityFilter.value = 'all'
@@ -220,10 +253,23 @@ function resetFilters() {
         :seq="itemSeq.numbers[index] ?? null"
         @edit="openEdit"
         @delete="askDelete"
+        @convert="openConvert"
       />
     </div>
 
     <WorkItemForm :open="formOpen" :kind="kind" :item="editingItem" @close="formOpen = false" @saved="onSaved" />
+
+    <TaskForm
+      :open="convertOpen"
+      :default-undated="true"
+      :source-work-item-id="convertSource?.id ?? null"
+      :initial-title="convertDraft?.title ?? ''"
+      :initial-description="convertDraft?.description ?? ''"
+      :initial-subtasks="convertDraft?.subtasks ?? []"
+      :source-hint="convertHint"
+      @close="convertOpen = false"
+      @saved="onConvertSaved"
+    />
 
     <ConfirmDialog
       :open="!!deleteTarget"

@@ -1,6 +1,8 @@
 use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 
+use crate::models::task::ReminderRule;
+
 /// 清单类型：0 问题清单，1 需求清单
 pub const WORK_ITEM_KIND_ISSUE: i64 = 0;
 pub const WORK_ITEM_KIND_REQUIREMENT: i64 = 1;
@@ -43,6 +45,21 @@ pub struct WorkItem {
     pub closed_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// 由本条目转出的待办（按待办 id 升序；由服务层按 tasks.source_work_item_id 批量填充）
+    #[serde(default)]
+    pub linked_tasks: Vec<LinkedTaskSummary>,
+}
+
+/// 清单条目关联的待办摘要（用于卡片展示「已转待办」）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedTaskSummary {
+    pub id: i64,
+    pub title: String,
+    /// 执行记录状态：0 待办，1 已完成，2 已取消
+    pub status: i64,
+    /// 计划日期（YYYY-MM-DD；None 表示无日期待办 / 未安排）
+    pub plan_date: Option<String>,
 }
 
 pub fn work_item_from_row(row: &Row<'_>) -> rusqlite::Result<WorkItem> {
@@ -59,7 +76,43 @@ pub fn work_item_from_row(row: &Row<'_>) -> rusqlite::Result<WorkItem> {
         closed_at: row.get("closed_at")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
+        linked_tasks: Vec::new(),
     })
+}
+
+/// 清单条目转待办的预填草稿：标题 / 描述沿用条目原值，子项由描述中的列表行解析
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkItemTaskDraft {
+    pub work_item_id: i64,
+    pub title: String,
+    pub description: String,
+    pub subtasks: Vec<String>,
+}
+
+/// 将清单条目转为普通待办：未提供的字段使用默认值
+/// - `title` / `description` 省略时沿用条目原值
+/// - `subtasks` 省略时解析描述中以 `- `、`* `、`• ` 开头的行；传入数组（可为空）则完全以传入为准
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertWorkItemInput {
+    pub work_item_id: i64,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub plan_date: Option<String>,
+    #[serde(default)]
+    pub plan_time: Option<String>,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub due_time: Option<String>,
+    #[serde(default)]
+    pub reminder: Option<ReminderRule>,
+    #[serde(default)]
+    pub subtasks: Option<Vec<String>>,
 }
 
 /// 新建清单条目

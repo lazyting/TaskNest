@@ -28,7 +28,9 @@ use crate::models::task::{
     REPEAT_YEARLY,
 };
 use crate::models::subtask::UpdateSubtaskInput;
-use crate::models::work_item::{CreateWorkItemInput, UpdateWorkItemInput, WorkItemFilter};
+use crate::models::work_item::{
+    ConvertWorkItemInput, CreateWorkItemInput, UpdateWorkItemInput, WorkItemFilter,
+};
 use crate::services::{repeat_service, subtask_service, task_service, work_item_service};
 use crate::AppState;
 
@@ -477,6 +479,29 @@ struct UpdateWorkItemParams {
     status: Option<i64>,
 }
 
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+struct ConvertWorkItemToTaskParams {
+    /// 清单条目 ID（想法或问题）
+    work_item_id: i64,
+    /// 待办标题（不填沿用条目标题）
+    title: Option<String>,
+    /// 待办描述（不填沿用条目描述）
+    description: Option<String>,
+    /// 计划日期 YYYY-MM-DD（本地日期，可选；不填或空字符串表示无日期待办 / 未安排）
+    plan_date: Option<String>,
+    /// 计划时间 HH:MM（可选，需先有计划日期）
+    plan_time: Option<String>,
+    /// 截止日期 YYYY-MM-DD（可选；需先有计划日期；不填不判断延期；只填日期不填时间按当天 23:59:59 截止）
+    due_date: Option<String>,
+    /// 截止时间 HH:MM（可选，需与 due_date 一起设置）
+    due_time: Option<String>,
+    /// 提醒规则（可选，格式同 create_task 的 reminder）
+    reminder: Option<Value>,
+    /// 子项标题列表：不填或 null 时解析条目描述中以 `- `、`* `、`• ` 开头的行（每行截断到 200 字、最多 50 条，说明行与备注行不算）；传入数组（可为空）则完全以传入为准
+    subtasks: Option<Vec<String>>,
+}
+
 fn parse_repeat_rule(raw: Value, provided_type: Option<i64>) -> Result<(RepeatRule, i64), String> {
     let inferred = raw
         .get("type")
@@ -555,7 +580,7 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "创建普通待办（不填 plan_date 表示无日期待办 / 未安排，不进今日任务与日历也不会逾期；可附带一层子项 subtasks）。只填截止日期不填截止时间时默认按当天 23:59:59 截止；应用锁定状态下会拒绝写入。")]
+    #[tool(description = "创建普通待办（不填 plan_date 表示无日期待办 / 未安排，不进今日任务与日历也不会逾期；可附带一层子项 subtasks，最多 50 条、每条 ≤ 200 字）。只填截止日期不填截止时间时默认按当天 23:59:59 截止；应用锁定状态下会拒绝写入。")]
     fn create_task(&self, Parameters(p): Parameters<CreateTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let reminder = match p.reminder {
@@ -763,7 +788,7 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "查询问题跟进 / 想法清单条目，支持按类型（0 问题跟进，1 想法清单）、状态、优先级和关键词筛选。未结束的排在前面，并按优先级与最近更新排序。")]
+    #[tool(description = "查询问题跟进 / 想法清单条目，支持按类型（0 问题跟进，1 想法清单）、状态、优先级和关键词筛选。未结束的排在前面，并按优先级与最近更新排序。每条包含 linkedTasks（已由本条转出的待办：id、标题、状态、计划日期）。")]
     fn list_work_items(&self, Parameters(p): Parameters<ListWorkItemsParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let conn = state.conn().map_err(|e| e.to_string())?;
@@ -778,7 +803,7 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "按 ID 查询单条问题跟进 / 想法清单条目。")]
+    #[tool(description = "按 ID 查询单条问题跟进 / 想法清单条目（含 linkedTasks 已转出的待办）。")]
     fn get_work_item(&self, Parameters(p): Parameters<WorkItemIdParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let conn = state.conn().map_err(|e| e.to_string())?;
@@ -786,7 +811,7 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "新建问题跟进或想法清单条目。kind：0 问题跟进，1 想法清单；priority：0 低 1 中（默认）2 高 3 紧急；应用锁定状态下会拒绝写入。")]
+    #[tool(description = "新建问题跟进或想法清单条目。kind：0 问题跟进，1 想法清单；priority：0 低 1 中（默认）2 高 3 紧急；应用锁定状态下会拒绝写入。描述书写约定（供 convert_work_item_to_task 默认解析子项）：每条具体要点单独一行以 `- ` 开头，来源说明（如「合并原 …：」）与备注用普通行、不要加 `- `。")]
     fn create_work_item(&self, Parameters(p): Parameters<CreateWorkItemParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let input = CreateWorkItemInput {
@@ -801,7 +826,7 @@ impl TaskNestMcp {
         pretty(&item)
     }
 
-    #[tool(description = "修改问题跟进 / 想法清单条目：可修改标题、描述、优先级、状态，未提供的字段保持原值；进入已解决/已关闭/完成了/先放着时记录结束时间，重新打开时清空。应用锁定状态下会拒绝写入。")]
+    #[tool(description = "修改问题跟进 / 想法清单条目：可修改标题、描述、优先级、状态，未提供的字段保持原值；进入已解决/已关闭/完成了/先放着时记录结束时间，重新打开时清空。应用锁定状态下会拒绝写入。描述书写约定同 create_work_item：每条具体要点单独一行以 `- ` 开头，来源说明与备注用普通行。")]
     fn update_work_item(&self, Parameters(p): Parameters<UpdateWorkItemParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let existing = {
@@ -820,12 +845,47 @@ impl TaskNestMcp {
         pretty(&item)
     }
 
-    #[tool(description = "删除一条问题跟进 / 想法清单条目（无法恢复）。应用锁定状态下会拒绝写入。")]
+    #[tool(description = "删除一条问题跟进 / 想法清单条目（无法恢复）。已由该条目转出的待办会保留，其来源关联自动清空。应用锁定状态下会拒绝写入。")]
     fn delete_work_item(&self, Parameters(p): Parameters<WorkItemIdParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let item = work_item_service::delete_work_item(&state, p.id).map_err(|e| e.to_string())?;
         self.emit("work_item:deleted", json!({ "itemId": item.id, "kind": item.kind }));
         pretty(&json!({ "deleted": true, "id": item.id, "kind": item.kind }))
+    }
+
+    #[tool(description = "把一条想法 / 问题清单条目转为普通待办并建立关联（一条条目可转多条待办；不改变条目状态）。title、description 不传则沿用条目原值；subtasks 不传或传 null 时解析条目描述中以 `- `、`* `、`• ` 开头的行作为子项（每行截断到 200 字、最多 50 条，说明行与备注行不算），传入数组（可为空）则完全以传入为准（推荐由 agent 把需求改写成可执行步骤，如「将 X 合入 main」「部署并重启」「验收：…」）。不填 plan_date 即无日期待办；其余日期与提醒字段同 create_task。应用锁定状态下会拒绝写入。")]
+    fn convert_work_item_to_task(
+        &self,
+        Parameters(p): Parameters<ConvertWorkItemToTaskParams>,
+    ) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let item = {
+            let conn = state.conn().map_err(|e| e.to_string())?;
+            work_item_service::get_work_item(&conn, p.work_item_id).map_err(|e| e.to_string())?
+        };
+        let reminder = match p.reminder {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(parse_reminder_value(value)?),
+        };
+        let input = ConvertWorkItemInput {
+            work_item_id: p.work_item_id,
+            title: p.title,
+            description: p.description,
+            plan_date: p.plan_date,
+            plan_time: p.plan_time,
+            due_date: p.due_date,
+            due_time: p.due_time,
+            reminder,
+            subtasks: p.subtasks,
+        };
+        let task = work_item_service::convert_work_item_to_task(&state, input)
+            .map_err(|e| e.to_string())?;
+        self.emit("task:created", json!({ "taskId": task.id }));
+        self.emit(
+            "work_item:updated",
+            json!({ "itemId": item.id, "kind": item.kind }),
+        );
+        pretty(&task)
     }
 
     #[tool(description = "查询某个普通待办（一层子项）的全部子项及其完成状态。周期任务暂不支持子项。")]
@@ -883,7 +943,7 @@ impl TaskNestMcp {
 
 #[rmcp::tool_handler(
     name = "tasknest",
-    instructions = "待办清单（TaskNest）本地 MCP 服务：可读取今日/所有/周期任务、日历与历史记录，以及问题跟进 / 想法清单，并创建、修改、完成、取消、删除任务与清单条目；普通待办支持无日期（未安排）与一层子项。日期使用本地日期 YYYY-MM-DD，时间使用 HH:MM。应用处于锁定状态时写操作会被拒绝。"
+    instructions = "待办清单（TaskNest）本地 MCP 服务：可读取今日/所有/周期任务、日历与历史记录，以及问题跟进 / 想法清单，并创建、修改、完成、取消、删除任务与清单条目；普通待办支持无日期（未安排）与一层子项，清单条目可通过 convert_work_item_to_task 转为待办并建立关联。日期使用本地日期 YYYY-MM-DD，时间使用 HH:MM。清单描述书写约定：每条具体要点单独一行以 `- ` 开头，来源说明（如「合并原 …：」）与备注用普通行、不要加 `- `；转待办时默认把 `- `、`* `、`• ` 开头的行解析为待办子项（每行截断到 200 字、最多 50 条），显式传入 subtasks 则以传入为准。应用处于锁定状态时写操作会被拒绝。"
 )]
 impl rmcp::ServerHandler for TaskNestMcp {}
 

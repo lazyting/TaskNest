@@ -39,6 +39,10 @@ const MIGRATIONS: &[Migration] = &[
         version: 7,
         sql: include_str!("../../migrations/007_reminders.sql"),
     },
+    Migration {
+        version: 8,
+        sql: include_str!("../../migrations/008_task_source_work_item.sql"),
+    },
 ];
 
 /// 旧版周期规则 JSON（每月单个 day、每年单个 month/day），仅用于迁移
@@ -152,9 +156,10 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         let version = run(&conn).unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
         assert_eq!(column_notnull(&conn, "tasks", "start_date"), 0);
         assert_eq!(column_notnull(&conn, "tasks", "reminder"), 0);
+        assert_eq!(column_notnull(&conn, "tasks", "source_work_item_id"), 0);
         assert_eq!(column_notnull(&conn, "task_occurrences", "plan_date"), 0);
         let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
         assert_eq!(fk, 1);
@@ -198,7 +203,7 @@ mod tests {
         .unwrap();
 
         let version = run(&conn).unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
 
         // 外键开关恢复为 ON，且不存在外键冲突
         let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();

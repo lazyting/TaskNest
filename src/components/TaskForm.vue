@@ -26,8 +26,27 @@ const props = withDefaults(
     initialDate?: string
     /** 新建普通待办时是否默认不设置计划日期（如「所有待办」页的新建入口） */
     defaultUndated?: boolean
+    /** 新建时的预填内容（清单条目转待办时使用） */
+    initialTitle?: string
+    initialDescription?: string
+    initialSubtasks?: string[]
+    /** 清单条目转待办：来源条目 ID；有值时保存会创建关联待办而不是普通新建 */
+    sourceWorkItemId?: number | null
+    /** 转待办时在表单顶部显示的来源提示 */
+    sourceHint?: string
   }>(),
-  { task: null, occurrence: null, initialRepeatType: REPEAT_NONE, initialDate: '', defaultUndated: false },
+  {
+    task: null,
+    occurrence: null,
+    initialRepeatType: REPEAT_NONE,
+    initialDate: '',
+    defaultUndated: false,
+    initialTitle: '',
+    initialDescription: '',
+    initialSubtasks: () => [],
+    sourceWorkItemId: null,
+    sourceHint: '',
+  },
 )
 
 const emit = defineEmits<{ close: []; saved: [] }>()
@@ -72,6 +91,7 @@ const mustRepeat = computed(() => !isEdit.value && props.initialRepeatType !== R
 const ruleSummary = computed(() => ruleToText(props.task?.repeatRule ?? null))
 const modalTitle = computed(() => {
   if (isEdit.value) return isEditRepeat.value ? '编辑周期任务' : '编辑待办'
+  if (props.sourceWorkItemId) return '转为待办'
   return isRepeatMode.value ? '新建周期任务' : '新建待办'
 })
 
@@ -228,8 +248,11 @@ function resetForm() {
     applyReminder(t.reminder)
     if (!planDate.value) reminderMode.value = 'none'
   } else {
-    title.value = ''
-    description.value = ''
+    title.value = props.initialTitle
+    description.value = props.initialDescription
+    subtaskRows.value = props.initialSubtasks
+      .slice(0, MAX_SUBTASKS)
+      .map((s) => ({ key: ++subtaskKeySeq, id: null, title: s }))
     const initType = props.initialRepeatType || REPEAT_NONE
     const undatedByDefault = initType === REPEAT_NONE && props.defaultUndated
     planDate.value = props.initialDate || (undatedByDefault ? '' : todayStr())
@@ -286,7 +309,7 @@ function removeSubtaskRow(index: number) {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) emit('close')
+  if (e.key === 'Escape' && props.open && !saving.value) emit('close')
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
@@ -327,6 +350,7 @@ async function submit() {
     .filter((row) => row.title.length > 0)
 
   saving.value = true
+  let convertedTaskId: number | null = null
   try {
     if (props.task) {
       if (props.task.taskType === TASK_TYPE_REPEAT) {
@@ -378,6 +402,19 @@ async function submit() {
         defaultDueTime: defaultDueTime.value || null,
         reminder: reminderPayload,
       })
+    } else if (props.sourceWorkItemId) {
+      const converted = await api.convertWorkItemToTask({
+        workItemId: props.sourceWorkItemId,
+        title: trimmedTitle,
+        description: description.value.trim(),
+        planDate: planDate.value || null,
+        planTime: hasDate ? planTime.value || null : null,
+        dueDate: duePayload.dueDate,
+        dueTime: duePayload.dueTime,
+        reminder: reminderPayload,
+        subtasks: normalizedSubtasks.map((row) => row.title),
+      })
+      convertedTaskId = converted.id
     } else {
       await api.createTask({
         title: trimmedTitle,
@@ -390,7 +427,18 @@ async function submit() {
         subtasks: normalizedSubtasks.map((row) => row.title),
       })
     }
-    toast(props.task ? '任务已更新' : isRepeatMode.value ? '周期任务已创建' : '待办已创建', 'success')
+    toast(
+      props.task
+        ? '任务已更新'
+        : props.sourceWorkItemId
+          ? convertedTaskId !== null
+            ? `已转为待办 #${convertedTaskId}`
+            : '已转为待办'
+          : isRepeatMode.value
+            ? '周期任务已创建'
+            : '待办已创建',
+      'success',
+    )
     emit('saved')
     emit('close')
   } catch (e) {
@@ -404,16 +452,19 @@ async function submit() {
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
+      <div v-if="open" class="modal-backdrop">
         <div class="modal-card task-form-card" role="dialog" aria-modal="true" :aria-label="modalTitle">
           <div class="modal-head">
             <h2 class="modal-title">{{ modalTitle }}</h2>
-            <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
+            <button class="icon-btn" type="button" aria-label="关闭" :disabled="saving" @click="emit('close')">
               <AppIcon name="x" :size="18" />
             </button>
           </div>
 
           <form class="form" @submit.prevent="submit">
+            <p v-if="sourceHint" class="field-hint convert-hint">
+              <AppIcon name="info" :size="13" />{{ sourceHint }}
+            </p>
             <div class="field">
               <label class="field-label" for="task-title">任务名称 <span class="required">*</span></label>
               <input
@@ -685,6 +736,21 @@ async function submit() {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.convert-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  line-height: 1.5;
+}
+.convert-hint .app-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .field {
   display: flex;

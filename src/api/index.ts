@@ -18,7 +18,14 @@ import type {
 } from '@/types/task'
 import type { AppSettings, SettingsPatch } from '@/types/settings'
 import type { PendingBatch } from '@/types/reminder'
-import type { CreateWorkItemInput, UpdateWorkItemInput, WorkItem, WorkItemFilter } from '@/types/workItem'
+import type {
+  ConvertWorkItemInput,
+  CreateWorkItemInput,
+  UpdateWorkItemInput,
+  WorkItem,
+  WorkItemFilter,
+  WorkItemTaskDraft,
+} from '@/types/workItem'
 
 /**
  * 统一的 Tauri Commands 封装。
@@ -63,6 +70,11 @@ export const api = {
   createWorkItem: (input: CreateWorkItemInput) => invoke<WorkItem>('create_work_item', { input }),
   updateWorkItem: (input: UpdateWorkItemInput) => invoke<WorkItem>('update_work_item', { input }),
   deleteWorkItem: (id: number) => invoke<void>('delete_work_item', { id }),
+  /** 读取清单条目转待办的预填草稿（标题、描述沿用条目，子项由描述中的列表行解析） */
+  getWorkItemTaskDraft: (id: number) => invoke<WorkItemTaskDraft>('get_work_item_task_draft', { id }),
+  /** 将清单条目转为普通待办并建立关联（不改变条目状态） */
+  convertWorkItemToTask: (input: ConvertWorkItemInput) =>
+    invoke<Task>('convert_work_item_to_task', { input }),
 
   // ---------- 设置与数据管理 ----------
   getAppSettings: () => invoke<AppSettings>('get_app_settings'),

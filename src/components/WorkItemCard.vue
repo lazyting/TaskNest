@@ -13,6 +13,7 @@ import {
   statusOptions,
   statusTone,
 } from '@/utils/workItem'
+import { WORK_ITEM_KIND_REQUIREMENT } from '@/types/workItem'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 import SeqBadge from './SeqBadge.vue'
@@ -26,7 +27,7 @@ const props = withDefaults(
   }>(),
   { seq: null },
 )
-const emit = defineEmits<{ edit: [item: WorkItem]; delete: [item: WorkItem] }>()
+const emit = defineEmits<{ edit: [item: WorkItem]; delete: [item: WorkItem]; convert: [item: WorkItem] }>()
 
 const settings = useSettingsStore()
 const busy = ref(false)
@@ -38,6 +39,13 @@ const closedText = computed(() =>
     ? `${closedVerb(props.kind, props.item.status)} ${formatDateTimeCN(props.item.closedAt)}`
     : '',
 )
+
+/** 关联待办的状态文案（0 待办，1 已完成，2 已取消） */
+function linkedStatusLabel(status: number): string {
+  if (status === 1) return '已完成'
+  if (status === 2) return '已取消'
+  return '待办中'
+}
 
 /** 卡片内快速切换状态：调用与编辑表单相同的更新接口，后端会广播事件触发列表刷新 */
 async function onStatusChange(e: Event) {
@@ -84,6 +92,14 @@ async function onStatusChange(e: Event) {
         <span v-if="closedText" class="meta-chip closed-chip">
           <AppIcon name="check" :size="11" />{{ closedText }}
         </span>
+        <span
+          v-for="task in item.linkedTasks"
+          :key="task.id"
+          class="meta-chip linked-chip"
+          :title="`待办 #${task.id}：${task.title}`"
+        >
+          <AppIcon name="list" :size="11" />已转待办 #{{ task.id }} · {{ linkedStatusLabel(task.status) }}
+        </span>
       </div>
     </div>
 
@@ -98,6 +114,16 @@ async function onStatusChange(e: Event) {
         <option v-for="s in statuses" :key="s.value" :value="s.value">{{ s.label }}</option>
       </select>
       <div class="wi-actions">
+        <button
+          v-if="kind === WORK_ITEM_KIND_REQUIREMENT"
+          class="btn btn-ghost btn-sm convert-btn"
+          type="button"
+          title="转为待办"
+          :disabled="settings.locked"
+          @click="emit('convert', item)"
+        >
+          <AppIcon name="list" :size="13" />转待办
+        </button>
         <button class="icon-btn" type="button" title="编辑" :disabled="settings.locked" @click="emit('edit', item)">
           <AppIcon name="edit" :size="14" />
         </button>
@@ -184,6 +210,9 @@ async function onStatusChange(e: Event) {
 .closed-chip {
   color: var(--text-secondary);
 }
+.linked-chip {
+  color: var(--accent);
+}
 
 .wi-side {
   display: flex;
@@ -203,9 +232,18 @@ async function onStatusChange(e: Event) {
 .wi-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   opacity: 0.55;
   transition: opacity var(--transition);
+}
+.convert-btn {
+  height: 28px;
+  padding: 0 8px;
+  gap: 4px;
+  font-size: 12px;
+}
+.convert-btn:disabled {
+  opacity: 0.5;
 }
 .wi-card:hover .wi-actions,
 .wi-card:focus-within .wi-actions {

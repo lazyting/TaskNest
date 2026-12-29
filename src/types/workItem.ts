@@ -1,3 +1,5 @@
+import type { ReminderRule } from '@/types/task'
+
 /** 清单类型：0 问题跟进（内部沿用 issue），1 想法清单（内部沿用 requirement） */
 export const WORK_ITEM_KIND_ISSUE = 0
 export const WORK_ITEM_KIND_REQUIREMENT = 1
@@ -33,6 +35,43 @@ export interface WorkItem {
   closedAt: string | null
   createdAt: string
   updatedAt: string
+  /** 由本条目转出的待办（按待办 id 升序；一条条目可转多条待办） */
+  linkedTasks: LinkedTaskSummary[]
+}
+
+/** 清单条目关联的待办摘要 */
+export interface LinkedTaskSummary {
+  id: number
+  title: string
+  /** 执行记录状态：0 待办，1 已完成，2 已取消 */
+  status: number
+  /** 计划日期 YYYY-MM-DD；null 表示无日期待办 / 未安排 */
+  planDate: string | null
+}
+
+/** 清单条目转待办的预填草稿：标题 / 描述沿用条目，子项由描述中的列表行解析 */
+export interface WorkItemTaskDraft {
+  workItemId: number
+  title: string
+  description: string
+  subtasks: string[]
+}
+
+/**
+ * 清单条目转待办：未提供的字段使用默认值
+ * - title / description 省略时沿用条目原值
+ * - subtasks 省略时解析描述中以 `- `、`* `、`• ` 开头的行；传入数组（可为空）则完全以传入为准
+ */
+export interface ConvertWorkItemInput {
+  workItemId: number
+  title?: string | null
+  description?: string | null
+  planDate?: string | null
+  planTime?: string | null
+  dueDate?: string | null
+  dueTime?: string | null
+  reminder?: ReminderRule | null
+  subtasks?: string[] | null
 }
 
 export interface WorkItemFilter {

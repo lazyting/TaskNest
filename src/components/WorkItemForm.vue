@@ -59,7 +59,7 @@ watch(
 )
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) emit('close')
+  if (e.key === 'Escape' && props.open && !saving.value) emit('close')
 }
 onMounted(() => window.addEventListener('keydown', onKey))
 onUnmounted(() => window.removeEventListener('keydown', onKey))
@@ -107,11 +107,11 @@ async function submit() {
 <template>
   <Teleport to="body">
     <Transition name="modal">
-      <div v-if="open" class="modal-backdrop" @click.self="emit('close')">
+      <div v-if="open" class="modal-backdrop">
         <div class="modal-card work-item-form-card" role="dialog" aria-modal="true" :aria-label="modalTitle">
           <div class="modal-head">
             <h2 class="modal-title">{{ modalTitle }}</h2>
-            <button class="icon-btn" type="button" aria-label="关闭" @click="emit('close')">
+            <button class="icon-btn" type="button" aria-label="关闭" :disabled="saving" @click="emit('close')">
               <AppIcon name="x" :size="18" />
             </button>
           </div>
