@@ -32,7 +32,10 @@ const mcpTokenBusy = ref(false)
 const mcpPortLocal = ref(String(settings.mcpPort))
 
 const reminderBusy = ref(false)
+const showTestReminder = ref(import.meta.env.DEV)
 const testReminderBusy = ref(false)
+let versionClicks = 0
+let versionClickTimer: number | undefined
 
 watch(
   () => settings.opacity,
@@ -462,6 +465,21 @@ async function sendTestReminder() {
     toastError(e, '发送测试提醒失败')
   } finally {
     testReminderBusy.value = false
+  }
+}
+
+function onVersionClick() {
+  if (showTestReminder.value) return
+  versionClicks += 1
+  window.clearTimeout(versionClickTimer)
+  versionClickTimer = window.setTimeout(() => {
+    versionClicks = 0
+  }, 1500)
+  if (versionClicks >= 5) {
+    versionClicks = 0
+    window.clearTimeout(versionClickTimer)
+    showTestReminder.value = true
+    toast('测试提醒入口已开启', 'success')
   }
 }
 </script>
@@ -954,7 +972,7 @@ async function sendTestReminder() {
         </button>
       </div>
 
-      <div class="setting-row">
+      <div v-if="showTestReminder" class="setting-row">
         <div class="setting-info">
           <div class="setting-name">测试提醒</div>
           <div class="setting-desc">立即发送一条示例提醒，检查桌面组件的抖动提醒与系统通知是否正常。</div>
@@ -989,7 +1007,7 @@ async function sendTestReminder() {
     <div class="card about-card">
       <div class="about-logo"><AppIcon name="today" :size="20" /></div>
       <div class="about-text">
-        <div class="about-name">待办清单 <span class="about-version">v0.3.4</span></div>
+        <div class="about-name">待办清单 <span class="about-version" @click="onVersionClick">v0.3.4</span></div>
         <div class="about-desc">
           轻量级、跨平台、本地运行的个人待办与周期任务管理工具 · Tauri 2 + Rust + Vue 3 + TypeScript + SQLite
         </div>
