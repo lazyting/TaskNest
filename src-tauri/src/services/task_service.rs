@@ -7,7 +7,7 @@ use crate::models::occurrence::{
     STATUS_DONE, STATUS_TODO,
 };
 use crate::models::task::{
-    task_from_row, CreateTaskInput, Task, TaskFilter, TaskSummary, UpdateTaskInput,
+    task_from_row, CreateTaskInput, ReminderRule, Task, TaskFilter, TaskSummary, UpdateTaskInput,
     TASK_SELECT_COLUMNS, TASK_TYPE_NORMAL, TASK_TYPE_REPEAT,
 };
 use crate::services::occurrence_service::OCCURRENCE_SELECT;
@@ -121,6 +121,42 @@ fn compute_due_for_plan(
     compute_due(due_date, due_time)
 }
 
+fn normalize_normal_reminder(
+    reminder: Option<ReminderRule>,
+    plan_date: Option<&str>,
+    due_time: Option<&str>,
+) -> AppResult<Option<String>> {
+    let Some(rule) = reminder else {
+        return Ok(None);
+    };
+    if plan_date.is_none() {
+        return Err(AppError::Validation("设置提醒前请先选择计划日期".into()));
+    }
+    rule.validate()?;
+    if matches!(rule, ReminderRule::BeforeDue { .. }) && due_time.is_none() {
+        return Err(AppError::Validation(
+            "提前时长提醒需要先填写截止时间".into(),
+        ));
+    }
+    Ok(Some(serde_json::to_string(&rule.normalized())?))
+}
+
+pub(crate) fn normalize_repeat_reminder(
+    reminder: Option<ReminderRule>,
+    default_due_time: Option<&str>,
+) -> AppResult<Option<String>> {
+    let Some(rule) = reminder else {
+        return Ok(None);
+    };
+    rule.validate()?;
+    if matches!(rule, ReminderRule::BeforeDue { .. }) && default_due_time.is_none() {
+        return Err(AppError::Validation(
+            "提前时长提醒需要先填写默认截止时间".into(),
+        ));
+    }
+    Ok(Some(serde_json::to_string(&rule.normalized())?))
+}
+
 // ---------------------------------------------------------------------------
 // 任务查询辅助
 // ---------------------------------------------------------------------------
@@ -176,14 +212,15 @@ pub fn create_task(state: &AppState, input: CreateTaskInput) -> AppResult<Task> 
     let plan_time = normalize_plan_time(plan_date.as_deref(), input.plan_time)?;
     let (due_date, due_time, due_at, due_is_default) =
         compute_due_for_plan(plan_date.as_deref(), input.due_date, input.due_time)?;
+    let reminder = normalize_normal_reminder(input.reminder, plan_date.as_deref(), due_time.as_deref())?;
     let due_default_flag: i64 = if due_is_default { 1 } else { 0 };
     let now = overdue_service::now_utc_iso();
     let subtask_drafts = subtask_service::drafts_from_titles(&input.subtasks);
 
     let tx = conn.transaction()?;
     tx.execute(
-        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, plan_time, due_at, due_date, due_time, due_is_default, is_active, created_at, updated_at) VALUES (?1, ?2, 0, 0, NULL, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)",
-        rusqlite::params![title, description, plan_date, plan_time, due_at, due_date, due_time, due_default_flag, now],
+        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, plan_time, due_at, due_date, due_time, due_is_default, reminder, is_active, created_at, updated_at) VALUES (?1, ?2, 0, 0, NULL, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?10)",
+        rusqlite::params![title, description, plan_date, plan_time, due_at, due_date, due_time, due_default_flag, reminder, now],
     )?;
     let id = tx.last_insert_rowid();
     tx.execute(
@@ -213,12 +250,13 @@ pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> 
         let plan_time = normalize_plan_time(plan_date.as_deref(), input.plan_time)?;
         let (due_date, due_time, due_at, due_is_default) =
             compute_due_for_plan(plan_date.as_deref(), input.due_date, input.due_time)?;
+        let reminder = normalize_normal_reminder(input.reminder, plan_date.as_deref(), due_time.as_deref())?;
         let due_default_flag: i64 = if due_is_default { 1 } else { 0 };
 
         let tx = conn.transaction()?;
         tx.execute(
-            "UPDATE tasks SET title = ?1, description = ?2, start_date = ?3, plan_time = ?4, due_date = ?5, due_time = ?6, due_at = ?7, due_is_default = ?8, updated_at = ?9 WHERE id = ?10",
-            rusqlite::params![title, description, plan_date, plan_time, due_date, due_time, due_at, due_default_flag, now, existing.id],
+            "UPDATE tasks SET title = ?1, description = ?2, start_date = ?3, plan_time = ?4, due_date = ?5, due_time = ?6, due_at = ?7, due_is_default = ?8, reminder = ?9, updated_at = ?10 WHERE id = ?11",
+            rusqlite::params![title, description, plan_date, plan_time, due_date, due_time, due_at, due_default_flag, reminder, now, existing.id],
         )?;
         tx.execute(
             "UPDATE task_occurrences SET plan_date = ?1, due_at = ?2 WHERE task_id = ?3",
@@ -235,6 +273,8 @@ pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> 
         tx.commit()?;
     } else {
         let default_due_time = normalize_time(input.default_due_time)?;
+        let reminder =
+            normalize_repeat_reminder(input.reminder, default_due_time.as_deref())?;
         let start_date = existing
             .start_date
             .as_deref()
@@ -252,8 +292,8 @@ pub fn update_task(state: &AppState, input: UpdateTaskInput) -> AppResult<Task> 
 
         let tx = conn.transaction()?;
         tx.execute(
-            "UPDATE tasks SET title = ?1, description = ?2, default_due_time = ?3, end_date = ?4, updated_at = ?5 WHERE id = ?6",
-            rusqlite::params![title, description, default_due_time, end_date, now, existing.id],
+            "UPDATE tasks SET title = ?1, description = ?2, default_due_time = ?3, end_date = ?4, reminder = ?5, updated_at = ?6 WHERE id = ?7",
+            rusqlite::params![title, description, default_due_time, end_date, reminder, now, existing.id],
         )?;
         // 今天尚未完成的执行记录同步新的截止时间（历史记录保持不变）
         let today = repeat_service::today_local();
@@ -714,6 +754,7 @@ mod tests {
                 plan_time: None,
                 due_date: due_date.map(str::to_string),
                 due_time: None,
+                reminder: None,
                 subtasks: vec![],
             },
         )
@@ -740,6 +781,7 @@ mod tests {
                 due_time: due_time.map(str::to_string),
                 default_due_time: None,
                 end_date: None,
+                reminder: None,
                 subtasks: None,
             },
         )
@@ -809,6 +851,7 @@ mod tests {
                 plan_time: None,
                 due_date: Some("2026-12-26".into()),
                 due_time: None,
+                reminder: None,
                 subtasks: vec![],
             },
         )
@@ -823,6 +866,7 @@ mod tests {
                 plan_time: Some("09:00".into()),
                 due_date: None,
                 due_time: None,
+                reminder: None,
                 subtasks: vec![],
             },
         )

@@ -395,6 +395,7 @@ mod tests {
                 plan_time: None,
                 due_date: None,
                 due_time: None,
+                reminder: None,
                 subtasks: subtasks.iter().map(|s| s.to_string()).collect(),
             },
         )
@@ -589,6 +590,7 @@ mod tests {
                 due_time: None,
                 default_due_time: None,
                 end_date: None,
+                reminder: None,
                 subtasks: Some(vec![
                     SubtaskDraft {
                         id: Some(a_id),
@@ -628,6 +630,7 @@ mod tests {
                 due_time: None,
                 default_due_time: None,
                 end_date: None,
+                reminder: None,
                 subtasks: Some(vec![]),
             },
         )
@@ -702,6 +705,7 @@ mod tests {
                 due_time: None,
                 default_due_time: None,
                 end_date: None,
+                reminder: None,
                 subtasks: Some(vec![
                     SubtaskDraft {
                         id: Some(sub.id),
@@ -729,6 +733,7 @@ mod tests {
                 due_time: None,
                 default_due_time: None,
                 end_date: None,
+                reminder: None,
                 subtasks: Some(vec![SubtaskDraft {
                     id: Some(999999),
                     title: "不存在".into(),
@@ -756,6 +761,7 @@ mod tests {
                 due_time: None,
                 default_due_time: None,
                 end_date: None,
+                reminder: None,
                 subtasks: Some(too_many),
             },
         )
@@ -773,6 +779,7 @@ mod tests {
                 start_date: "2026-12-20".into(),
                 end_date: None,
                 default_due_time: None,
+                reminder: None,
             },
         )
         .unwrap();

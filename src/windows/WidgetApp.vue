@@ -12,6 +12,7 @@ import WindowToolbar from '@/components/WindowToolbar.vue'
 import ProgressBar from '@/components/ProgressBar.vue'
 import TaskList from '@/components/TaskList.vue'
 import LockOverlay from '@/components/LockOverlay.vue'
+import ReminderPanel from '@/components/ReminderPanel.vue'
 
 const store = useTaskStore()
 const settings = useSettingsStore()
@@ -89,6 +90,7 @@ async function submitAdd() {
     </section>
 
     <main class="widget-main">
+      <ReminderPanel />
       <div v-if="hasOverdue" class="widget-overdue">
         <button class="overdue-toggle" type="button" :aria-expanded="showOverdue" @click="showOverdue = !showOverdue">
           <AppIcon name="alert" :size="13" />

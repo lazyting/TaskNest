@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use crate::commands::settings_commands::emit_settings_events;
@@ -10,6 +12,7 @@ const WIDGET_LABEL: &str = "widget";
 const MAIN_LABEL: &str = "main";
 const WIDGET_MIN_WIDTH: f64 = 260.0;
 const WIDGET_MIN_HEIGHT: f64 = 300.0;
+static WIDGET_SHAKING: AtomicBool = AtomicBool::new(false);
 
 /// WebView2 浏览器参数（Windows），在保留 Tauri 默认禁用项的基础上降低内存占用：
 /// - renderer-process-limit / process-per-site：两个窗口共用同一个渲染进程
@@ -18,7 +21,7 @@ const WIDGET_MIN_HEIGHT: f64 = 300.0;
 /// - disable-background-networking 等：关闭后台网络/更新组件（本应用完全离线）
 pub const WEBVIEW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --renderer-process-limit=1 --process-per-site --disable-gpu --js-flags=--max-old-space-size=64 --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-first-run";
 
-fn browser_args() -> String {
+pub(crate) fn browser_args() -> String {
     let mut args = WEBVIEW_BROWSER_ARGS.to_string();
     // 调试构建（tauri dev）下开放 WebView2 远程调试端口，便于自动化验证；release 不包含
     #[cfg(debug_assertions)]
@@ -38,6 +41,15 @@ fn load_from_app(app: &AppHandle) -> AppResult<AppSettings> {
 
 /// 创建（或显示）悬浮组件窗口，并把 widget_enabled 记为 true
 pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
+    open_widget_internal_with_focus(app, true)
+}
+
+/// 提醒触发时打开悬浮组件窗口：不抢占当前焦点
+pub fn open_widget_internal_for_reminder(app: &AppHandle) -> AppResult<()> {
+    open_widget_internal_with_focus(app, false)
+}
+
+fn open_widget_internal_with_focus(app: &AppHandle, focus: bool) -> AppResult<()> {
     let settings = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
@@ -49,7 +61,9 @@ pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
         let _ = window.unminimize();
         window.show()?;
         window.set_always_on_top(settings.always_on_top)?;
-        let _ = window.set_focus();
+        if focus {
+            let _ = window.set_focus();
+        }
     } else {
         let mut builder = WebviewWindowBuilder::new(app, WIDGET_LABEL, WebviewUrl::App("index.html".into()))
             .title("待办清单 · 桌面组件")
@@ -61,6 +75,9 @@ pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
             .skip_taskbar(true)
             .resizable(true)
             .additional_browser_args(&browser_args());
+        if !focus {
+            builder = builder.focused(false);
+        }
         // Windows 透明窗口：使用 WS_EX_NOREDIRECTIONBITMAP 避免白色底与白屏闪烁
         #[cfg(windows)]
         {
@@ -72,7 +89,9 @@ pub fn open_widget_internal(app: &AppHandle) -> AppResult<()> {
             }
         }
         let window = builder.build()?;
-        let _ = window.set_focus();
+        if focus {
+            let _ = window.set_focus();
+        }
     }
     Ok(())
 }
@@ -159,6 +178,36 @@ pub async fn hide_widget(app: AppHandle) -> AppResult<()> {
 #[tauri::command]
 pub async fn open_main_window(app: AppHandle) -> AppResult<()> {
     open_main_internal(&app)
+}
+
+/// 水平抖动悬浮组件窗口（物理移动窗口，避免 CSS 变换铺满窗口时被界面裁切）
+#[tauri::command]
+pub async fn shake_widget_window(app: AppHandle) -> AppResult<()> {
+    if WIDGET_SHAKING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let Some(window) = app.get_webview_window(WIDGET_LABEL) else {
+        WIDGET_SHAKING.store(false, Ordering::SeqCst);
+        return Ok(());
+    };
+    let Ok(origin) = window.outer_position() else {
+        WIDGET_SHAKING.store(false, Ordering::SeqCst);
+        return Ok(());
+    };
+    let scale = window.scale_factor().unwrap_or(1.0);
+    tauri::async_runtime::spawn(async move {
+        const OFFSETS: [f64; 10] = [-10.0, 10.0, -8.0, 8.0, -6.0, 6.0, -3.0, 3.0, -1.0, 0.0];
+        for offset in OFFSETS {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let dx = (offset * scale).round() as i32;
+            let _ = window.set_position(tauri::Position::Physical(
+                tauri::PhysicalPosition::new(origin.x + dx, origin.y),
+            ));
+        }
+        let _ = window.set_position(tauri::Position::Physical(origin));
+        WIDGET_SHAKING.store(false, Ordering::SeqCst);
+    });
+    Ok(())
 }
 
 /// 开始拖动窗口（默认悬浮组件）。

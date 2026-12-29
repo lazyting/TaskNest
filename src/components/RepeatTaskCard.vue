@@ -6,6 +6,7 @@ import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { formatDateCN, formatPercent, statusLabel } from '@/utils/format'
 import { toneOfStatus } from '@/utils/overdue'
+import { formatReminderLabel } from '@/utils/reminder'
 import { toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 import SeqBadge from './SeqBadge.vue'
@@ -94,6 +95,7 @@ function togglePause() {
         <span v-if="task.startDate" class="meta-chip"><AppIcon name="calendar" :size="11" />开始 {{ formatDateCN(task.startDate, false) }}</span>
         <span class="meta-chip"><AppIcon name="clock" :size="11" />{{ dueText() }}</span>
         <span v-if="task.endDate" class="meta-chip"><AppIcon name="flag" :size="11" />结束 {{ formatDateCN(task.endDate, false) }}</span>
+        <span v-if="task.reminder" class="meta-chip"><AppIcon name="clock" :size="11" />{{ formatReminderLabel(task.reminder) }}</span>
         <span class="meta-chip"><AppIcon name="chart" :size="11" />共 {{ summary.total }} 次 · 已完成 {{ summary.done }} 次</span>
       </div>
 

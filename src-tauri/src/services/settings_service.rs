@@ -139,6 +139,8 @@ pub fn load_settings(conn: &Connection) -> AppResult<AppSettings> {
             .and_then(|v| normalize_hex_color(&v))
             .unwrap_or_default(),
         seq_colors: load_seq_colors(conn)?,
+        reminder_popup: get_bool(conn, "reminder_popup", true)?,
+        reminder_system_notify: get_bool(conn, "reminder_system_notify", true)?,
     })
 }
 
@@ -226,6 +228,13 @@ pub fn apply_patch(state: &AppState, app: &AppHandle, patch: SettingsPatch) -> A
         }
         None => None,
     };
+    let reminder_popup = patch.reminder_popup.unwrap_or(current.reminder_popup);
+    let reminder_system_notify = patch
+        .reminder_system_notify
+        .unwrap_or(current.reminder_system_notify);
+    if !reminder_popup && !reminder_system_notify {
+        return Err(AppError::Validation("至少需要开启一种提醒方式".into()));
+    }
 
     // 开机启动：调用系统能力（Windows 启动项 / macOS 登录启动项）
     if let Some(autostart) = patch.autostart {
@@ -298,6 +307,12 @@ pub fn apply_patch(state: &AppState, app: &AppHandle, patch: SettingsPatch) -> A
     if let Some(rules) = seq_colors {
         let json = serde_json::to_string(&rules)?;
         set_raw(&conn, "seq_colors", &json)?;
+    }
+    if let Some(value) = patch.reminder_popup {
+        set_raw(&conn, "reminder_popup", bool_str(value))?;
+    }
+    if let Some(value) = patch.reminder_system_notify {
+        set_raw(&conn, "reminder_system_notify", bool_str(value))?;
     }
 
     let updated = load_settings(&conn)?;

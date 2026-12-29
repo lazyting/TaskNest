@@ -15,6 +15,7 @@ use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
 use commands::background_commands::*;
+use commands::reminder_commands::*;
 use commands::repeat_commands::*;
 use commands::settings_commands::*;
 use commands::subtask_commands::*;
@@ -152,7 +153,9 @@ pub fn run() {
             });
         }))
         .manage(mcp::McpManager::default())
+        .manage(services::reminder_service::ReminderQueue::default())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let handle = app.handle().clone();
 
@@ -215,6 +218,8 @@ pub fn run() {
                     mcp::retry_start_in_background(handle.clone());
                 }
             }
+
+            services::reminder_service::spawn_scheduler(handle.clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -270,6 +275,12 @@ pub fn run() {
             save_app_settings,
             get_data_dir,
             exit_app,
+            get_pending_reminders,
+            complete_reminder,
+            snooze_reminder,
+            dismiss_reminder,
+            dismiss_all_reminders,
+            send_test_reminder,
             // 自定义背景图
             save_background_image,
             get_background_image,
@@ -280,6 +291,7 @@ pub fn run() {
             open_widget,
             hide_widget,
             open_main_window,
+            shake_widget_window,
             start_window_drag,
             set_window_top,
             set_window_size,

@@ -55,6 +55,10 @@ pub struct AppSettings {
     pub seq_color: String,
     /// 序号单独颜色规则：序号（正整数）→ 小写 #rrggbb；未配置的序号使用 seq_color
     pub seq_colors: BTreeMap<u64, String>,
+    /// 是否开启应用内提醒弹窗
+    pub reminder_popup: bool,
+    /// 是否开启系统通知
+    pub reminder_system_notify: bool,
 }
 
 impl Default for AppSettings {
@@ -80,6 +84,8 @@ impl Default for AppSettings {
             mcp_token: String::new(),
             seq_color: String::new(),
             seq_colors: BTreeMap::new(),
+            reminder_popup: true,
+            reminder_system_notify: true,
         }
     }
 }
@@ -107,4 +113,6 @@ pub struct SettingsPatch {
     /// 传空字符串表示恢复为跟随主题强调色
     pub seq_color: Option<String>,
     pub seq_colors: Option<BTreeMap<u64, String>>,
+    pub reminder_popup: Option<bool>,
+    pub reminder_system_notify: Option<bool>,
 }

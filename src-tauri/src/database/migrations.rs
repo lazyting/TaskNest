@@ -35,6 +35,10 @@ const MIGRATIONS: &[Migration] = &[
         version: 6,
         sql: include_str!("../../migrations/006_task_subtasks.sql"),
     },
+    Migration {
+        version: 7,
+        sql: include_str!("../../migrations/007_reminders.sql"),
+    },
 ];
 
 /// 旧版周期规则 JSON（每月单个 day、每年单个 month/day），仅用于迁移
@@ -148,8 +152,9 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
         let version = run(&conn).unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         assert_eq!(column_notnull(&conn, "tasks", "start_date"), 0);
+        assert_eq!(column_notnull(&conn, "tasks", "reminder"), 0);
         assert_eq!(column_notnull(&conn, "task_occurrences", "plan_date"), 0);
         let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
         assert_eq!(fk, 1);
@@ -161,6 +166,16 @@ mod tests {
             )
             .unwrap();
         assert_eq!(subtask_table, 1);
+        for table in ["task_reminder_log", "task_reminder_snooze"] {
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(exists, 1, "缺少表 {table}");
+        }
     }
 
     #[test]
@@ -183,7 +198,7 @@ mod tests {
         .unwrap();
 
         let version = run(&conn).unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
 
         // 外键开关恢复为 ON，且不存在外键冲突
         let fk: i64 = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();

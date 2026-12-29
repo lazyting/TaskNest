@@ -3,11 +3,11 @@ use rusqlite::Connection;
 
 use crate::error::{AppError, AppResult};
 use crate::models::occurrence::{OccurrenceDto, STATUS_DONE};
-use crate::models::task::{RepeatRule, TASK_TYPE_REPEAT};
+use crate::models::task::{ReminderRule, RepeatRule, TASK_TYPE_REPEAT};
 use crate::services::{overdue_service, subtask_service};
 
 /// 查询执行记录时统一的 SELECT 片段（JOIN 任务表以带出标题、规则等信息）
-pub const OCCURRENCE_SELECT: &str = "SELECT o.id, o.task_id, t.title, t.description, t.task_type, t.repeat_type, t.repeat_rule, o.plan_date, t.plan_time, o.due_at, t.default_due_time, t.due_is_default, o.status, o.completed_at, o.created_at FROM task_occurrences o JOIN tasks t ON t.id = o.task_id";
+pub const OCCURRENCE_SELECT: &str = "SELECT o.id, o.task_id, t.title, t.description, t.task_type, t.repeat_type, t.repeat_rule, t.reminder, o.plan_date, t.plan_time, o.due_at, t.default_due_time, t.due_is_default, o.status, o.completed_at, o.created_at FROM task_occurrences o JOIN tasks t ON t.id = o.task_id";
 
 /// 将 JOIN 查询的一行转换为 `OccurrenceDto`，并在此处统一计算延期状态
 pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusqlite::Result<OccurrenceDto> {
@@ -15,6 +15,13 @@ pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusql
     let repeat_rule = match rule_json {
         Some(s) if !s.trim().is_empty() => Some(serde_json::from_str::<RepeatRule>(&s).map_err(|e| {
             rusqlite::Error::FromSqlConversionFailure(6, rusqlite::types::Type::Text, Box::new(e))
+        })?),
+        _ => None,
+    };
+    let reminder_json: Option<String> = row.get("reminder")?;
+    let reminder = match reminder_json {
+        Some(s) if !s.trim().is_empty() => Some(serde_json::from_str::<ReminderRule>(&s).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(e))
         })?),
         _ => None,
     };
@@ -48,6 +55,7 @@ pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusql
         task_type,
         repeat_type: row.get("repeat_type")?,
         repeat_rule,
+        reminder,
         plan_date: row.get("plan_date")?,
         plan_time: row.get("plan_time")?,
         due_at,

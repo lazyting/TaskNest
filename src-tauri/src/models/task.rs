@@ -15,7 +15,11 @@ pub const REPEAT_MONTHLY: i64 = 3;
 pub const REPEAT_YEARLY: i64 = 4;
 
 /// 读取 tasks 表时统一使用的列清单（列名与 `task_from_row` 对应）
-pub const TASK_SELECT_COLUMNS: &str = "id, title, description, task_type, repeat_type, repeat_rule, start_date, end_date, plan_time, due_at, default_due_time, is_active, last_generated_date, paused_at, created_at, updated_at, due_date, due_time, due_is_default";
+pub const TASK_SELECT_COLUMNS: &str = "id, title, description, task_type, repeat_type, repeat_rule, start_date, end_date, plan_time, due_at, default_due_time, is_active, last_generated_date, paused_at, created_at, updated_at, due_date, due_time, due_is_default, reminder";
+
+/// 提醒规则提前量的最大天数
+pub const MAX_REMINDER_DAYS: u32 = 365;
+const MINUTES_PER_DAY: u32 = 1440;
 
 /// 每年重复条目的历法类型：公历或农历
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -163,6 +167,89 @@ impl RepeatRule {
     }
 }
 
+/// 提醒规则（与前端 ReminderRule 一一对应，JSON 使用 type 区分）
+/// - before_due: 截止前若干分钟（要求任务有明确截止时间）
+/// - at_time: 截止/计划日期前若干天的指定本地时刻 HH:MM
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ReminderRule {
+    BeforeDue { minutes_before: u32 },
+    AtTime { days_before: u32, time: String },
+}
+
+impl ReminderRule {
+    /// 校验规则取值范围
+    pub fn validate(&self) -> AppResult<()> {
+        match self {
+            ReminderRule::BeforeDue { minutes_before } => {
+                if *minutes_before > MAX_REMINDER_DAYS * MINUTES_PER_DAY {
+                    return Err(AppError::Validation(format!(
+                        "提前提醒时间不能超过 {MAX_REMINDER_DAYS} 天"
+                    )));
+                }
+                Ok(())
+            }
+            ReminderRule::AtTime { days_before, time } => {
+                if *days_before > MAX_REMINDER_DAYS {
+                    return Err(AppError::Validation(format!(
+                        "提前提醒天数不能超过 {MAX_REMINDER_DAYS} 天"
+                    )));
+                }
+                crate::services::repeat_service::parse_time(time)?;
+                Ok(())
+            }
+        }
+    }
+
+    /// 规整规则：at_time 的时间统一为 HH:MM
+    pub fn normalized(self) -> Self {
+        match self {
+            ReminderRule::AtTime { days_before, time } => {
+                let time = crate::services::repeat_service::parse_time(&time)
+                    .map(|t| t.format("%H:%M").to_string())
+                    .unwrap_or(time);
+                ReminderRule::AtTime { days_before, time }
+            }
+            other => other,
+        }
+    }
+
+    /// 计算本次提醒的 UTC ISO 时间（秒级 Z 字符串）；缺少计算所需时间时返回 None
+    pub fn resolve(&self, plan_date: Option<&str>, due_at: Option<&str>) -> AppResult<Option<String>> {
+        use chrono::{Duration, Local, SecondsFormat};
+
+        match self {
+            ReminderRule::BeforeDue { minutes_before } => {
+                let Some(due) = due_at.and_then(crate::services::overdue_service::parse_utc) else {
+                    return Ok(None);
+                };
+                let remind_at = due - Duration::minutes(*minutes_before as i64);
+                Ok(Some(remind_at.to_rfc3339_opts(SecondsFormat::Secs, true)))
+            }
+            ReminderRule::AtTime { days_before, time } => {
+                let anchor = match due_at.and_then(crate::services::overdue_service::parse_utc) {
+                    Some(due) => due.with_timezone(&Local).date_naive(),
+                    None => match plan_date {
+                        Some(raw) => crate::services::repeat_service::parse_date(raw)?,
+                        None => return Ok(None),
+                    },
+                };
+                let time = crate::services::repeat_service::parse_time(time)?;
+                let date = anchor - Duration::days(*days_before as i64);
+                Ok(Some(crate::services::repeat_service::local_to_utc_iso(date, time)))
+            }
+        }
+    }
+
+    /// 向前看的天数（用于为尚未生成的未来周期记录计算提醒）
+    pub fn lookahead_days(&self) -> u32 {
+        match self {
+            ReminderRule::BeforeDue { minutes_before } => minutes_before / MINUTES_PER_DAY + 1,
+            ReminderRule::AtTime { days_before, .. } => days_before + 1,
+        }
+    }
+}
+
 /// yearly 规则中每个月允许的最大日期（公历，2 月允许 29 日）
 fn max_days_for_month(month: u32) -> u32 {
     match month {
@@ -183,6 +270,8 @@ pub struct Task {
     pub task_type: i64,
     pub repeat_type: i64,
     pub repeat_rule: Option<RepeatRule>,
+    /// 提醒规则（None 表示不提醒）
+    pub reminder: Option<ReminderRule>,
     /// 普通待办：计划日期（None 表示未安排的无日期待办）；周期任务：开始日期（必填）
     pub start_date: Option<String>,
     pub end_date: Option<String>,
@@ -251,6 +340,13 @@ pub fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         })?),
         _ => None,
     };
+    let reminder_json: Option<String> = row.get("reminder")?;
+    let reminder = match reminder_json {
+        Some(s) if !s.trim().is_empty() => Some(serde_json::from_str::<ReminderRule>(&s).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
+        })?),
+        _ => None,
+    };
     Ok(Task {
         id: row.get("id")?,
         title: row.get("title")?,
@@ -258,6 +354,7 @@ pub fn task_from_row(row: &Row<'_>) -> rusqlite::Result<Task> {
         task_type: row.get("task_type")?,
         repeat_type: row.get("repeat_type")?,
         repeat_rule,
+        reminder,
         start_date: row.get("start_date")?,
         end_date: row.get("end_date")?,
         plan_time: row.get("plan_time")?,
@@ -296,6 +393,9 @@ pub struct CreateTaskInput {
     /// 截止时间 HH:MM（可选；未选择时按截止日期当天 23:59:59 计算）
     #[serde(default)]
     pub due_time: Option<String>,
+    /// 提醒规则（可选；设置提醒前必须选择计划日期）
+    #[serde(default)]
+    pub reminder: Option<ReminderRule>,
     /// 子项标题列表（一层子项，可选）
     #[serde(default)]
     pub subtasks: Vec<String>,
@@ -315,6 +415,9 @@ pub struct CreateRepeatTaskInput {
     pub end_date: Option<String>,
     #[serde(default)]
     pub default_due_time: Option<String>,
+    /// 提醒规则（可选；提前时长提醒需要填写默认截止时间）
+    #[serde(default)]
+    pub reminder: Option<ReminderRule>,
 }
 
 /// 修改任务（普通待办：标题/描述/计划日期/计划时间/截止时间/子项；周期任务：标题/描述/默认截止时间/结束日期）
@@ -338,6 +441,9 @@ pub struct UpdateTaskInput {
     pub default_due_time: Option<String>,
     #[serde(default)]
     pub end_date: Option<String>,
+    /// 提醒规则全量替换：None 表示清空提醒
+    #[serde(default)]
+    pub reminder: Option<ReminderRule>,
     /// 普通待办：子项全量列表；None 表示不修改子项（MCP 未传时保持原值），Some([]) 表示清空
     #[serde(default)]
     pub subtasks: Option<Vec<SubtaskDraft>>,

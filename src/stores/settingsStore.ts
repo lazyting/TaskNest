@@ -23,6 +23,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   mcpToken: '',
   seqColor: '',
   seqColors: {},
+  reminderPopup: true,
+  reminderSystemNotify: true,
 }
 
 export const useSettingsStore = defineStore('settings', {
@@ -51,6 +53,8 @@ export const useSettingsStore = defineStore('settings', {
     mcpToken: (s): string => s.settings.mcpToken,
     seqColor: (s): string => s.settings.seqColor,
     seqColors: (s): Record<string, string> => s.settings.seqColors,
+    reminderPopup: (s): boolean => s.settings.reminderPopup,
+    reminderSystemNotify: (s): boolean => s.settings.reminderSystemNotify,
     /** 指定序号最终使用的颜色；null 表示跟随主题强调色（CSS 变量兜底） */
     seqColorFor:
       (s) =>

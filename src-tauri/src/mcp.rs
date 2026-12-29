@@ -23,8 +23,9 @@ use tokio_util::sync::CancellationToken;
 use crate::error::{AppError, AppResult};
 use crate::models::occurrence::HistoryFilter;
 use crate::models::task::{
-    CreateRepeatTaskInput, CreateTaskInput, RepeatRule, TaskFilter, UpdateRepeatRuleInput,
-    UpdateTaskInput, REPEAT_DAILY, REPEAT_MONTHLY, REPEAT_WEEKLY, REPEAT_YEARLY,
+    CreateRepeatTaskInput, CreateTaskInput, ReminderRule, RepeatRule, TaskFilter,
+    UpdateRepeatRuleInput, UpdateTaskInput, REPEAT_DAILY, REPEAT_MONTHLY, REPEAT_WEEKLY,
+    REPEAT_YEARLY,
 };
 use crate::models::subtask::UpdateSubtaskInput;
 use crate::models::work_item::{CreateWorkItemInput, UpdateWorkItemInput, WorkItemFilter};
@@ -314,8 +315,21 @@ struct CreateTaskParams {
     due_date: Option<String>,
     /// 截止时间 HH:MM（可选，需与 due_date 一起设置）
     due_time: Option<String>,
+    /// 提醒规则（可选）：{"type":"before_due","minutes_before":30} 表示截止前 30 分钟提醒（需有明确截止时间）；{"type":"at_time","days_before":1,"time":"09:00"} 表示提前 1 天 09:00 提醒（需有计划日期）
+    reminder: Option<Value>,
     /// 子项标题列表（可选，一层子项，例如 ["订机票", "订酒店"]）
     subtasks: Option<Vec<String>>,
+}
+
+fn deserialize_present_value<'de, D>(deserializer: D) -> Result<Option<Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Value::deserialize(deserializer).map(Some)
+}
+
+fn parse_reminder_value(value: Value) -> Result<ReminderRule, String> {
+    serde_json::from_value::<ReminderRule>(value).map_err(|e| format!("reminder 格式无效：{e}"))
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -339,6 +353,9 @@ struct UpdateTaskParams {
     default_due_time: Option<String>,
     /// 周期任务：新结束日期 YYYY-MM-DD（含当天）；传空字符串表示清除结束日期
     end_date: Option<String>,
+    /// 提醒规则：省略保持原值；传 null 清除提醒；对象则替换为新规则（格式同 create_task 的 reminder）
+    #[serde(default, deserialize_with = "deserialize_present_value")]
+    reminder: Option<Value>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -386,6 +403,8 @@ struct CreateRepeatTaskParams {
     end_date: Option<String>,
     /// 默认截止时间 HH:MM（可选；不填按当天 23:59:59）
     default_due_time: Option<String>,
+    /// 提醒规则（可选）：{"type":"before_due","minutes_before":30} 表示每次截止前 30 分钟提醒（需填写默认截止时间）；{"type":"at_time","days_before":1,"time":"09:00"} 表示提前 1 天 09:00 提醒
+    reminder: Option<Value>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -539,6 +558,10 @@ impl TaskNestMcp {
     #[tool(description = "创建普通待办（不填 plan_date 表示无日期待办 / 未安排，不进今日任务与日历也不会逾期；可附带一层子项 subtasks）。只填截止日期不填截止时间时默认按当天 23:59:59 截止；应用锁定状态下会拒绝写入。")]
     fn create_task(&self, Parameters(p): Parameters<CreateTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
+        let reminder = match p.reminder {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(parse_reminder_value(value)?),
+        };
         let input = CreateTaskInput {
             title: p.title,
             description: p.description,
@@ -546,6 +569,7 @@ impl TaskNestMcp {
             plan_time: p.plan_time,
             due_date: p.due_date,
             due_time: p.due_time,
+            reminder,
             subtasks: p.subtasks.unwrap_or_default(),
         };
         let task = task_service::create_task(&state, input).map_err(|e| e.to_string())?;
@@ -553,12 +577,17 @@ impl TaskNestMcp {
         pretty(&task)
     }
 
-    #[tool(description = "修改任务：普通待办可修改标题、描述、计划日期/时间、截止日期/时间（plan_date 传空字符串改为无日期待办并清空截止时间）；周期任务可修改标题、描述、默认截止时间、结束日期。未提供的字段保持原值；子项请使用 create_subtask / update_subtask / delete_subtask。")]
+    #[tool(description = "修改任务：普通待办可修改标题、描述、计划日期/时间、截止日期/时间（plan_date 传空字符串改为无日期待办并清空截止时间）；周期任务可修改标题、描述、默认截止时间、结束日期。未提供的字段保持原值；reminder 可省略（保持原值）、传 null（清除提醒）或传对象（替换规则）；子项请使用 create_subtask / update_subtask / delete_subtask。")]
     fn update_task(&self, Parameters(p): Parameters<UpdateTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let existing = {
             let conn = state.conn().map_err(|e| e.to_string())?;
             task_service::get_task_by_id(&conn, p.id).map_err(|e| e.to_string())?
+        };
+        let reminder = match p.reminder {
+            None => existing.reminder.clone(),
+            Some(Value::Null) => None,
+            Some(value) => Some(parse_reminder_value(value)?),
         };
         let input = if existing.task_type == crate::models::task::TASK_TYPE_NORMAL {
             let clears_plan_date = matches!(&p.plan_date, Some(s) if s.trim().is_empty());
@@ -598,6 +627,7 @@ impl TaskNestMcp {
                 due_time,
                 default_due_time: None,
                 end_date: None,
+                reminder,
                 subtasks: None,
             }
         } else {
@@ -621,6 +651,7 @@ impl TaskNestMcp {
                 due_time: None,
                 default_due_time,
                 end_date,
+                reminder,
                 subtasks: None,
             }
         };
@@ -675,6 +706,10 @@ impl TaskNestMcp {
     fn create_repeat_task(&self, Parameters(p): Parameters<CreateRepeatTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let (rule, repeat_type) = parse_repeat_rule(p.repeat_rule, p.repeat_type)?;
+        let reminder = match p.reminder {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(parse_reminder_value(value)?),
+        };
         let input = CreateRepeatTaskInput {
             title: p.title,
             description: p.description,
@@ -683,6 +718,7 @@ impl TaskNestMcp {
             start_date: p.start_date,
             end_date: p.end_date,
             default_due_time: p.default_due_time,
+            reminder,
         };
         let task = repeat_service::create_repeat_task(&state, input).map_err(|e| e.to_string())?;
         self.emit("task:created", json!({ "taskId": task.id }));
@@ -850,3 +886,50 @@ impl TaskNestMcp {
     instructions = "待办清单（TaskNest）本地 MCP 服务：可读取今日/所有/周期任务、日历与历史记录，以及问题跟进 / 想法清单，并创建、修改、完成、取消、删除任务与清单条目；普通待办支持无日期（未安排）与一层子项。日期使用本地日期 YYYY-MM-DD，时间使用 HH:MM。应用处于锁定状态时写操作会被拒绝。"
 )]
 impl rmcp::ServerHandler for TaskNestMcp {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reminder_params_omitted_null_and_value() {
+        let omitted: UpdateTaskParams = serde_json::from_str(r#"{"id": 1}"#).unwrap();
+        assert!(omitted.reminder.is_none());
+
+        let cleared: UpdateTaskParams =
+            serde_json::from_str(r#"{"id": 1, "reminder": null}"#).unwrap();
+        assert_eq!(cleared.reminder, Some(Value::Null));
+
+        let set: UpdateTaskParams = serde_json::from_str(
+            r#"{"id": 1, "reminder": {"type": "before_due", "minutes_before": 30}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_reminder_value(set.reminder.unwrap()).unwrap(),
+            ReminderRule::BeforeDue { minutes_before: 30 }
+        );
+
+        let create: CreateTaskParams = serde_json::from_str(
+            r#"{"title": "任务", "reminder": {"type": "at_time", "days_before": 1, "time": "09:00"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_reminder_value(create.reminder.unwrap()).unwrap(),
+            ReminderRule::AtTime {
+                days_before: 1,
+                time: "09:00".into()
+            }
+        );
+
+        let repeat: CreateRepeatTaskParams = serde_json::from_str(
+            r#"{"title": "周期", "start_date": "2026-12-30", "repeat_rule": {"type": "daily"}, "reminder": {"type": "before_due", "minutes_before": 15}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_reminder_value(repeat.reminder.unwrap()).unwrap(),
+            ReminderRule::BeforeDue { minutes_before: 15 }
+        );
+
+        assert!(parse_reminder_value(serde_json::json!({"type": "unknown"})).is_err());
+    }
+}

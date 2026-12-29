@@ -264,11 +264,13 @@ pub fn create_repeat_task(state: &AppState, input: CreateRepeatTaskInput) -> App
         Some(t) => Some(parse_time(&t)?.format("%H:%M").to_string()),
         None => None,
     };
+    let reminder =
+        task_service::normalize_repeat_reminder(input.reminder, default_due_time.as_deref())?;
 
     let now = overdue_service::now_utc_iso();
     conn.execute(
-        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, end_date, default_due_time, is_active, created_at, updated_at) VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)",
-        rusqlite::params![title, description, input.repeat_type, rule_json, start_date, end_date, default_due_time, now],
+        "INSERT INTO tasks (title, description, task_type, repeat_type, repeat_rule, start_date, end_date, default_due_time, reminder, is_active, created_at, updated_at) VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)",
+        rusqlite::params![title, description, input.repeat_type, rule_json, start_date, end_date, default_due_time, reminder, now],
     )?;
     let id = conn.last_insert_rowid();
     let created = task_service::get_task_by_id(&conn, id)?;

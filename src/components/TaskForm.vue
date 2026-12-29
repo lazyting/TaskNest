@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { Occurrence, Task } from '@/types/task'
+import type { Occurrence, ReminderRule, Task } from '@/types/task'
 import { REPEAT_NONE, TASK_TYPE_REPEAT, type RepeatValue } from '@/types/task'
 import { api } from '@/api'
+import { useSettingsStore } from '@/stores/settingsStore'
 import { isoToLocalDate, isoToLocalTime, todayStr } from '@/utils/format'
 import { defaultRuleFor, ruleToText, validateRepeatValue } from '@/utils/repeat'
+import {
+  MAX_REMINDER_DAYS,
+  MAX_REMINDER_MINUTES,
+  buildReminderPreview,
+  splitReminderMinutes,
+} from '@/utils/reminder'
 import { errorMessage, toast } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 import DateInput from './DateInput.vue'
@@ -47,6 +54,15 @@ const endDate = ref('')
 const error = ref('')
 const saving = ref(false)
 const titleInput = ref<HTMLInputElement | null>(null)
+const settings = useSettingsStore()
+
+type ReminderMode = 'none' | 'before_due' | 'at_time'
+const reminderMode = ref<ReminderMode>('none')
+const reminderDays = ref<number | string>(0)
+const reminderHours = ref<number | string>(0)
+const reminderMinutes = ref<number | string>(30)
+const reminderAtDays = ref<number | string>(0)
+const reminderAtTime = ref('09:00')
 
 const isEdit = computed(() => !!props.task)
 const isEditRepeat = computed(() => !!props.task && props.task.taskType === TASK_TYPE_REPEAT)
@@ -58,6 +74,126 @@ const modalTitle = computed(() => {
   if (isEdit.value) return isEditRepeat.value ? '编辑周期任务' : '编辑待办'
   return isRepeatMode.value ? '新建周期任务' : '新建待办'
 })
+
+function applyReminder(rule: ReminderRule | null | undefined) {
+  reminderDays.value = 0
+  reminderHours.value = 0
+  reminderMinutes.value = 30
+  reminderAtDays.value = 0
+  reminderAtTime.value = '09:00'
+  if (!rule) {
+    reminderMode.value = 'none'
+    return
+  }
+  if (rule.type === 'before_due') {
+    reminderMode.value = 'before_due'
+    const parts = splitReminderMinutes(rule.minutes_before)
+    reminderDays.value = parts.days
+    reminderHours.value = parts.hours
+    reminderMinutes.value = parts.minutes
+  } else {
+    reminderMode.value = 'at_time'
+    reminderAtDays.value = rule.days_before
+    reminderAtTime.value = rule.time
+  }
+}
+
+const hasExplicitDue = computed(() => {
+  if (isRepeatMode.value) return !!defaultDueTime.value
+  return !!dueDate.value && !!dueTime.value
+})
+
+function toInt(value: number | string): number {
+  const n = typeof value === 'string' ? Number(value) : value
+  return Number.isFinite(n) ? Math.trunc(n) : 0
+}
+
+function parseReminderInt(value: number | string): number | null {
+  if (typeof value === 'string' && value.trim() === '') return null
+  const n = typeof value === 'string' ? Number(value) : value
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return null
+  return n
+}
+
+const currentReminderRule = computed<ReminderRule | null>(() => {
+  if (reminderMode.value === 'none') return null
+  if (reminderMode.value === 'before_due') {
+    const d = Math.max(0, toInt(reminderDays.value))
+    const h = Math.max(0, toInt(reminderHours.value))
+    const m = Math.max(0, toInt(reminderMinutes.value))
+    return { type: 'before_due', minutes_before: d * 1440 + h * 60 + m }
+  }
+  return {
+    type: 'at_time',
+    days_before: Math.max(0, toInt(reminderAtDays.value)),
+    time: reminderAtTime.value,
+  }
+})
+
+const reminderAtDateLabel = computed(() =>
+  !isRepeatMode.value && dueDate.value ? '截止日期前' : '计划日期前',
+)
+
+const reminderPreview = computed(() => {
+  if (!isRepeatMode.value && !planDate.value) return null
+  return buildReminderPreview(currentReminderRule.value, {
+    isRepeat: isRepeatMode.value,
+    planDate: planDate.value,
+    dueDate: isRepeatMode.value ? '' : dueDate.value,
+    dueTime: isRepeatMode.value ? '' : dueTime.value,
+    defaultDueTime: defaultDueTime.value,
+  })
+})
+
+function buildReminderForSubmit(): { rule: ReminderRule | null; error: string | null } {
+  if (!isRepeatMode.value && !planDate.value) {
+    if (reminderMode.value !== 'none') return { rule: null, error: '设置提醒前请先选择计划日期' }
+    return { rule: null, error: null }
+  }
+  if (reminderMode.value === 'none') return { rule: null, error: null }
+  if (reminderMode.value === 'before_due') {
+    if (!hasExplicitDue.value) {
+      return {
+        rule: null,
+        error: isRepeatMode.value
+          ? '提前时长提醒需要先填写默认截止时间'
+          : '提前时长提醒需要先填写截止时间',
+      }
+    }
+    const days = parseReminderInt(reminderDays.value)
+    const hours = parseReminderInt(reminderHours.value)
+    const minutes = parseReminderInt(reminderMinutes.value)
+    if (
+      days === null ||
+      hours === null ||
+      minutes === null ||
+      days < 0 ||
+      days > MAX_REMINDER_DAYS ||
+      hours < 0 ||
+      hours > 23 ||
+      minutes < 0 ||
+      minutes > 59
+    ) {
+      return { rule: null, error: '提前时长填写有误：天 0-365、小时 0-23、分钟 0-59' }
+    }
+    const total = days * 1440 + hours * 60 + minutes
+    if (total > MAX_REMINDER_MINUTES) {
+      return { rule: null, error: `提前提醒时间不能超过 ${MAX_REMINDER_DAYS} 天` }
+    }
+    return { rule: { type: 'before_due', minutes_before: total }, error: null }
+  }
+  const days = parseReminderInt(reminderAtDays.value)
+  if (days === null || days < 0 || days > MAX_REMINDER_DAYS) {
+    return { rule: null, error: `提前天数需在 0 到 ${MAX_REMINDER_DAYS} 之间` }
+  }
+  if (!/^\d{2}:\d{2}$/.test(reminderAtTime.value)) {
+    return { rule: null, error: '请选择提醒时间（HH:MM）' }
+  }
+  return {
+    rule: { type: 'at_time', days_before: days, time: reminderAtTime.value },
+    error: null,
+  }
+}
 
 function resetForm() {
   const t = props.task
@@ -76,6 +212,7 @@ function resetForm() {
     repeat.value = { repeatType: t.repeatType, rule: t.repeatRule }
     defaultDueTime.value = t.defaultDueTime ?? ''
     endDate.value = t.endDate ?? ''
+    applyReminder(t.reminder)
   } else if (t && o) {
     title.value = t.title
     description.value = t.description
@@ -88,6 +225,8 @@ function resetForm() {
     repeat.value = { repeatType: REPEAT_NONE, rule: null }
     defaultDueTime.value = ''
     endDate.value = ''
+    applyReminder(t.reminder)
+    if (!planDate.value) reminderMode.value = 'none'
   } else {
     title.value = ''
     description.value = ''
@@ -100,6 +239,7 @@ function resetForm() {
     repeat.value = { repeatType: initType, rule: defaultRuleFor(initType) }
     defaultDueTime.value = ''
     endDate.value = ''
+    applyReminder(null)
   }
 }
 
@@ -119,12 +259,12 @@ watch(dueDate, (value) => {
   if (!value) dueTime.value = ''
 })
 
-// 清空计划日期（转为无日期待办）时，计划时间与截止信息一并清空
 watch(planDate, (value) => {
   if (!value) {
     planTime.value = ''
     dueDate.value = ''
     dueTime.value = ''
+    reminderMode.value = 'none'
   }
 })
 
@@ -171,6 +311,13 @@ async function submit() {
     return
   }
 
+  const reminderResult = buildReminderForSubmit()
+  if (reminderResult.error) {
+    error.value = reminderResult.error
+    return
+  }
+  const reminderPayload = reminderResult.rule
+
   const hasDate = !!planDate.value
   const duePayload = hasDate
     ? { dueDate: dueDate.value || null, dueTime: dueDate.value ? dueTime.value || null : null }
@@ -194,6 +341,7 @@ async function submit() {
           description: description.value.trim(),
           defaultDueTime: defaultDueTime.value || null,
           endDate: endDate.value || null,
+          reminder: reminderPayload,
         })
       } else {
         await api.updateTask({
@@ -204,6 +352,7 @@ async function submit() {
           planTime: hasDate ? planTime.value || null : null,
           dueDate: duePayload.dueDate,
           dueTime: duePayload.dueTime,
+          reminder: reminderPayload,
           subtasks: normalizedSubtasks,
         })
       }
@@ -227,6 +376,7 @@ async function submit() {
         startDate: planDate.value,
         endDate: endDate.value || null,
         defaultDueTime: defaultDueTime.value || null,
+        reminder: reminderPayload,
       })
     } else {
       await api.createTask({
@@ -236,6 +386,7 @@ async function submit() {
         planTime: hasDate ? planTime.value || null : null,
         dueDate: duePayload.dueDate,
         dueTime: duePayload.dueTime,
+        reminder: reminderPayload,
         subtasks: normalizedSubtasks.map((row) => row.title),
       })
     }
@@ -340,6 +491,141 @@ async function submit() {
               </p>
             </template>
 
+            <template v-if="isRepeatMode">
+              <div v-if="isEditRepeat" class="field">
+                <span class="field-label">重复规则</span>
+                <div class="rule-readonly">
+                  <span class="tag tone-accent"><AppIcon name="repeat" :size="11" />{{ ruleSummary }}</span>
+                  <span class="field-hint readonly-hint">重复规则请在「周期任务」页面中修改，修改只影响未来记录，不改变历史记录。</span>
+                </div>
+              </div>
+              <div v-else class="field">
+                <span class="field-label">重复类型 <span class="required">*</span></span>
+                <RepeatSelector v-model="repeat" :allow-none="!mustRepeat" />
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label class="field-label" for="task-default-due">默认截止时间</label>
+                  <input id="task-default-due" v-model="defaultDueTime" class="input" type="time" />
+                  <p class="field-hint">留空时以当天 23:59:59 作为默认截止基准（界面标记为「默认截止」）。</p>
+                </div>
+                <div class="field">
+                  <span class="field-label">结束日期</span>
+                  <DateInput v-model="endDate" aria-label="结束日期" />
+                  <p class="field-hint">留空表示长期重复执行；结束日期当天仍会执行（含当天）。</p>
+                </div>
+              </div>
+            </template>
+
+            <div class="field reminder-field">
+              <span class="field-label">提醒 <span class="optional">（可选）</span></span>
+              <p v-if="!isRepeatMode && !planDate" class="field-hint reminder-empty-hint">
+                <AppIcon name="clock" :size="12" />无日期待办不提供提醒，请先选择计划日期
+              </p>
+              <template v-else>
+                <div class="segmented reminder-mode" role="group" aria-label="提醒方式">
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: reminderMode === 'none' }"
+                    @click="reminderMode = 'none'"
+                  >
+                    不提醒
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: reminderMode === 'before_due' }"
+                    :disabled="!hasExplicitDue"
+                    :title="!hasExplicitDue ? '先填写截止时间，或改用指定时刻' : undefined"
+                    @click="reminderMode = 'before_due'"
+                  >
+                    提前时长
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    :class="{ active: reminderMode === 'at_time' }"
+                    @click="reminderMode = 'at_time'"
+                  >
+                    指定时刻
+                  </button>
+                </div>
+
+                <template v-if="reminderMode === 'before_due'">
+                  <div class="reminder-duration-row">
+                    <span class="reminder-row-label">提前</span>
+                    <input
+                      v-model.number="reminderDays"
+                      class="input reminder-num"
+                      type="number"
+                      min="0"
+                      max="365"
+                      step="1"
+                      :disabled="!hasExplicitDue"
+                      aria-label="提前天数"
+                    />
+                    <span class="reminder-unit">天</span>
+                    <input
+                      v-model.number="reminderHours"
+                      class="input reminder-num"
+                      type="number"
+                      min="0"
+                      max="23"
+                      step="1"
+                      :disabled="!hasExplicitDue"
+                      aria-label="提前小时"
+                    />
+                    <span class="reminder-unit">小时</span>
+                    <input
+                      v-model.number="reminderMinutes"
+                      class="input reminder-num"
+                      type="number"
+                      min="0"
+                      max="59"
+                      step="1"
+                      :disabled="!hasExplicitDue"
+                      aria-label="提前分钟"
+                    />
+                    <span class="reminder-unit">分钟</span>
+                  </div>
+                  <p v-if="!hasExplicitDue" class="field-hint warn">
+                    <AppIcon name="alert" :size="12" />先填写截止时间，或改用指定时刻
+                  </p>
+                </template>
+
+                <template v-else-if="reminderMode === 'at_time'">
+                  <div class="reminder-duration-row">
+                    <span class="reminder-row-label">{{ reminderAtDateLabel }}</span>
+                    <input
+                      v-model.number="reminderAtDays"
+                      class="input reminder-num"
+                      type="number"
+                      min="0"
+                      max="365"
+                      step="1"
+                      aria-label="提前天数"
+                    />
+                    <span class="reminder-unit">天</span>
+                    <input
+                      v-model="reminderAtTime"
+                      class="input reminder-time"
+                      type="time"
+                      aria-label="提醒时间"
+                    />
+                  </div>
+                </template>
+
+                <p v-if="reminderPreview" class="field-hint reminder-preview">
+                  <AppIcon name="clock" :size="12" />{{ reminderPreview }}
+                </p>
+                <p v-if="reminderMode !== 'none' && !settings.autostart" class="field-hint warn">
+                  <AppIcon name="info" :size="12" />提醒需要程序保持运行，可在设置中开启开机启动
+                </p>
+              </template>
+            </div>
+
             <!-- 普通待办：一层子项 -->
             <div v-if="!isRepeatMode && !isEditRepeat" class="field">
               <span class="field-label">子项 <span class="optional">（可选）</span></span>
@@ -376,34 +662,6 @@ async function submit() {
                 把这件事拆成小步骤（只支持一层）；所有子项都勾选后，任务会自动标记为完成，留空的行会被忽略。
               </p>
             </div>
-
-            <!-- 周期任务：重复规则 -->
-            <template v-if="isRepeatMode">
-              <div v-if="isEditRepeat" class="field">
-                <span class="field-label">重复规则</span>
-                <div class="rule-readonly">
-                  <span class="tag tone-accent"><AppIcon name="repeat" :size="11" />{{ ruleSummary }}</span>
-                  <span class="field-hint readonly-hint">重复规则请在「周期任务」页面中修改，修改只影响未来记录，不改变历史记录。</span>
-                </div>
-              </div>
-              <div v-else class="field">
-                <span class="field-label">重复类型 <span class="required">*</span></span>
-                <RepeatSelector v-model="repeat" :allow-none="!mustRepeat" />
-              </div>
-
-              <div class="field-row">
-                <div class="field">
-                  <label class="field-label" for="task-default-due">默认截止时间</label>
-                  <input id="task-default-due" v-model="defaultDueTime" class="input" type="time" />
-                  <p class="field-hint">留空时以当天 23:59:59 作为默认截止基准（界面标记为「默认截止」）。</p>
-                </div>
-                <div class="field">
-                  <span class="field-label">结束日期</span>
-                  <DateInput v-model="endDate" aria-label="结束日期" />
-                  <p class="field-hint">留空表示长期重复执行；结束日期当天仍会执行（含当天）。</p>
-                </div>
-              </div>
-            </template>
 
             <p v-if="error" class="form-error" role="alert">
               <AppIcon name="alert" :size="14" />{{ error }}
@@ -484,6 +742,44 @@ async function submit() {
 }
 .due-hint {
   margin-top: -8px;
+}
+.reminder-mode {
+  align-self: flex-start;
+}
+.reminder-duration-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.reminder-row-label {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.reminder-num {
+  width: 64px;
+  height: 34px;
+  padding: 0 8px;
+  text-align: center;
+}
+.reminder-time {
+  width: 112px;
+  height: 34px;
+  padding: 0 8px;
+}
+.reminder-unit {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.reminder-empty-hint,
+.reminder-preview {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.reminder-preview {
+  color: var(--text-secondary);
 }
 .form-error {
   display: flex;

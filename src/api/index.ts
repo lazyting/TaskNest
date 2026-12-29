@@ -17,6 +17,7 @@ import type {
   UpdateTaskInput,
 } from '@/types/task'
 import type { AppSettings, SettingsPatch } from '@/types/settings'
+import type { PendingBatch } from '@/types/reminder'
 import type { CreateWorkItemInput, UpdateWorkItemInput, WorkItem, WorkItemFilter } from '@/types/workItem'
 
 /**
@@ -68,6 +69,17 @@ export const api = {
   saveAppSettings: (patch: SettingsPatch) => invoke<AppSettings>('save_app_settings', { patch }),
   getDataDir: () => invoke<string>('get_data_dir'),
   exitApp: () => invoke<void>('exit_app'),
+
+  getPendingReminders: () => invoke<PendingBatch>('get_pending_reminders'),
+  completeReminder: (taskId: number, planDate: string) =>
+    invoke<PendingBatch>('complete_reminder', { taskId, planDate }),
+  snoozeReminder: (taskId: number, planDate: string, minutes: number) =>
+    invoke<PendingBatch>('snooze_reminder', { taskId, planDate, minutes }),
+  dismissReminder: (taskId: number, planDate: string) =>
+    invoke<PendingBatch>('dismiss_reminder', { taskId, planDate }),
+  dismissAllReminders: () => invoke<PendingBatch>('dismiss_all_reminders'),
+  sendTestReminder: () => invoke<PendingBatch>('send_test_reminder'),
+  shakeWidgetWindow: () => invoke<void>('shake_widget_window'),
 
   // ---------- 自定义背景图 ----------
   saveBackgroundImage: (dataUrl: string) => invoke<AppSettings>('save_background_image', { dataUrl }),

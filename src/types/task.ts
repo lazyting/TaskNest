@@ -43,6 +43,15 @@ export interface RepeatValue {
   rule: RepeatRule | null
 }
 
+/**
+ * 提醒规则（与后端 ReminderRule 一一对应）
+ * - before_due: 截止前 minutes_before 分钟（要求任务有明确截止时间）
+ * - at_time: 截止/计划日期前 days_before 天的本地时刻 HH:MM
+ */
+export type ReminderRule =
+  | { type: 'before_due'; minutes_before: number }
+  | { type: 'at_time'; days_before: number; time: string }
+
 export interface Task {
   id: number
   title: string
@@ -50,6 +59,8 @@ export interface Task {
   taskType: number
   repeatType: number
   repeatRule: RepeatRule | null
+  /** 提醒规则（null 表示不提醒） */
+  reminder: ReminderRule | null
   /** 普通待办：计划日期（null 表示无日期 / 未安排）；周期任务：开始日期 */
   startDate: string | null
   endDate: string | null
@@ -90,6 +101,8 @@ export interface Occurrence {
   taskType: number
   repeatType: number
   repeatRule: RepeatRule | null
+  /** 提醒规则（null 表示不提醒） */
+  reminder: ReminderRule | null
   /** 计划日期（null 表示无日期待办 / 未安排） */
   planDate: string | null
   planTime: string | null
@@ -224,6 +237,8 @@ export interface CreateTaskInput {
   dueDate?: string | null
   /** 截止时间 HH:MM；未选择时按截止日期当天 23:59:59 计算（默认不显示） */
   dueTime?: string | null
+  /** 提醒规则（可选；设置提醒前需先有计划日期） */
+  reminder?: ReminderRule | null
   /** 子项标题列表（一层子项，可选） */
   subtasks?: string[]
 }
@@ -236,6 +251,8 @@ export interface CreateRepeatTaskInput {
   startDate: string
   endDate?: string | null
   defaultDueTime?: string | null
+  /** 提醒规则（可选；提前时长提醒需要填写默认截止时间） */
+  reminder?: ReminderRule | null
 }
 
 export interface UpdateTaskInput {
@@ -249,6 +266,8 @@ export interface UpdateTaskInput {
   dueTime?: string | null
   defaultDueTime?: string | null
   endDate?: string | null
+  /** 提醒规则全量替换；传 null 或省略表示清空提醒 */
+  reminder?: ReminderRule | null
   /** 普通待办：子项全量列表；不传表示不修改子项，空数组表示清空 */
   subtasks?: SubtaskDraft[]
 }

@@ -7,6 +7,7 @@ import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { describeOverdue } from '@/utils/overdue'
 import { formatDateTimeCN, formatMonthDay, repeatTypeLabel, todayStr } from '@/utils/format'
+import { formatReminderLabel } from '@/utils/reminder'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 import SeqBadge from './SeqBadge.vue'
@@ -62,6 +63,7 @@ const subtaskDone = computed(() => subtasks.value.filter((s) => s.isDone).length
 const repeatText = computed(() =>
   occ.value.taskType === TASK_TYPE_REPEAT && occ.value.repeatType > 0 ? repeatTypeLabel(occ.value.repeatType) : '',
 )
+const reminderLabel = computed(() => formatReminderLabel(occ.value.reminder))
 const showDefaultDueChip = computed(() => occ.value.dueIsDefault && isTodo.value)
 const toggleTitle = computed(() => (isDone.value ? '取消完成' : isCancelled.value ? '恢复为待办' : '标记完成'))
 
@@ -165,7 +167,7 @@ async function toggleSubtask(sub: Subtask) {
         </div>
       </div>
 
-      <div v-if="!compact || showPlanDate || showUndated || repeatText || showDefaultDueChip || hasSubtasks" class="task-meta">
+      <div v-if="!compact || showPlanDate || showUndated || repeatText || reminderLabel || showDefaultDueChip || hasSubtasks" class="task-meta">
         <span v-if="showPlanDate" class="meta-chip">
           <AppIcon name="calendar" :size="11" />{{ planDateLabel }}
         </span>
@@ -177,6 +179,9 @@ async function toggleSubtask(sub: Subtask) {
         </span>
         <span v-if="!compact && occ.planTime" class="meta-chip">
           <AppIcon name="clock" :size="11" />计划 {{ occ.planTime }}
+        </span>
+        <span v-if="reminderLabel" class="meta-chip">
+          <AppIcon name="clock" :size="11" />{{ reminderLabel }}
         </span>
         <span v-if="!compact && occ.completedAt" class="meta-chip">
           <AppIcon name="today" :size="11" />完成于 {{ formatDateTimeCN(occ.completedAt, true) }}

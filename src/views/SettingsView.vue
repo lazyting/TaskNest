@@ -31,6 +31,9 @@ const mcpBusy = ref(false)
 const mcpTokenBusy = ref(false)
 const mcpPortLocal = ref(String(settings.mcpPort))
 
+const reminderBusy = ref(false)
+const testReminderBusy = ref(false)
+
 watch(
   () => settings.opacity,
   (v) => {
@@ -416,6 +419,49 @@ async function confirmExit() {
     await api.exitApp()
   } catch (e) {
     toastError(e, '退出程序失败')
+  }
+}
+
+async function saveReminderSettings(patch: { reminderPopup?: boolean; reminderSystemNotify?: boolean }) {
+  if (settings.locked || reminderBusy.value) return
+  const nextPopup = patch.reminderPopup ?? settings.reminderPopup
+  const nextNotify = patch.reminderSystemNotify ?? settings.reminderSystemNotify
+  if (!nextPopup && !nextNotify) {
+    toast('至少需要开启一种提醒方式', 'error')
+    return
+  }
+  reminderBusy.value = true
+  try {
+    const updated = await api.saveAppSettings(patch)
+    settings.applySettings(updated)
+  } catch (e) {
+    await settings.load()
+    toastError(e, '保存提醒设置失败')
+  } finally {
+    reminderBusy.value = false
+  }
+}
+
+function toggleReminderPopup() {
+  if (settings.locked || reminderBusy.value) return
+  void saveReminderSettings({ reminderPopup: !settings.reminderPopup })
+}
+
+function toggleReminderNotify() {
+  if (settings.locked || reminderBusy.value) return
+  void saveReminderSettings({ reminderSystemNotify: !settings.reminderSystemNotify })
+}
+
+async function sendTestReminder() {
+  if (testReminderBusy.value) return
+  testReminderBusy.value = true
+  try {
+    await api.sendTestReminder()
+    toast('已发送测试提醒', 'success')
+  } catch (e) {
+    toastError(e, '发送测试提醒失败')
+  } finally {
+    testReminderBusy.value = false
   }
 }
 </script>
@@ -864,6 +910,64 @@ async function confirmExit() {
           </p>
         </div>
       </template>
+    </div>
+
+    <div class="card">
+      <div class="section-title"><AppIcon name="clock" :size="15" />提醒</div>
+      <p class="section-desc">
+        多条同一时间到点的提醒会合并为一次提醒卡片与一条通知；提醒需要程序保持运行，可在「系统」中开启开机启动。
+      </p>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">桌面组件提醒</div>
+          <div class="setting-desc">到点后打开桌面组件并抖动，显示提醒卡片，可直接完成、稍后提醒或忽略。</div>
+        </div>
+        <button
+          class="switch"
+          :class="{ on: settings.reminderPopup }"
+          type="button"
+          role="switch"
+          :aria-checked="settings.reminderPopup"
+          :disabled="settings.locked || reminderBusy"
+          @click="toggleReminderPopup"
+        >
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">系统通知</div>
+          <div class="setting-desc">通过操作系统通知中心发送提醒（当前支持 Windows）。</div>
+        </div>
+        <button
+          class="switch"
+          :class="{ on: settings.reminderSystemNotify }"
+          type="button"
+          role="switch"
+          :aria-checked="settings.reminderSystemNotify"
+          :disabled="settings.locked || reminderBusy"
+          @click="toggleReminderNotify"
+        >
+          <span class="switch-thumb"></span>
+        </button>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-info">
+          <div class="setting-name">测试提醒</div>
+          <div class="setting-desc">立即发送一条示例提醒，检查桌面组件的抖动提醒与系统通知是否正常。</div>
+        </div>
+        <button
+          class="btn btn-ghost btn-sm"
+          type="button"
+          :disabled="testReminderBusy"
+          @click="sendTestReminder"
+        >
+          <AppIcon name="clock" :size="14" />{{ testReminderBusy ? '发送中…' : '发送测试提醒' }}
+        </button>
+      </div>
     </div>
 
     <!-- 数据位置 -->

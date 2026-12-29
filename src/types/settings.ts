@@ -33,6 +33,10 @@ export interface AppSettings {
   seqColor: string
   /** 序号单独颜色规则：序号（正整数字符串）→ 小写 #rrggbb */
   seqColors: Record<string, string>
+  /** 是否开启应用内提醒弹窗 */
+  reminderPopup: boolean
+  /** 是否开启系统通知 */
+  reminderSystemNotify: boolean
 }
 
 export type SettingsPatch = Partial<AppSettings>

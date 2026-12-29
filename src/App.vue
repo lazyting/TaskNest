@@ -21,7 +21,8 @@ function resolveWindowLabel(): string {
     }
   }
   const q = new URLSearchParams(window.location.search).get('window')
-  return q === 'widget' ? 'widget' : 'main'
+  if (q === 'widget') return 'widget'
+  return 'main'
 }
 
 const label = resolveWindowLabel()

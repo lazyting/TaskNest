@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::models::subtask::Subtask;
-use crate::models::task::RepeatRule;
+use crate::models::task::{ReminderRule, RepeatRule};
 
 pub const STATUS_TODO: i64 = 0;
 pub const STATUS_DONE: i64 = 1;
@@ -38,6 +38,8 @@ pub struct OccurrenceDto {
     pub task_type: i64,
     pub repeat_type: i64,
     pub repeat_rule: Option<RepeatRule>,
+    /// 提醒规则（None 表示不提醒；前端任务卡片用于显示提醒标记）
+    pub reminder: Option<ReminderRule>,
     /// 计划日期（None 表示无日期待办 / 未安排）
     pub plan_date: Option<String>,
     pub plan_time: Option<String>,
