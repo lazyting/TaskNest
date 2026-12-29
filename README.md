@@ -7,14 +7,14 @@
 
 ## 下载与安装
 
-- **最新版本**：[v0.3.3](https://github.com/lazyting/TaskNest/releases/tag/v0.3.3)
+- **最新版本**：[v0.3.4](https://github.com/lazyting/TaskNest/releases/tag/v0.3.4)
 - **覆盖安装/升级**：已安装旧版本时直接运行新安装包即可，安装器会检测已安装版本并默认沿用原安装目录；升级过程不会删除 `todo.db` 与 `backgrounds/` 数据（建议安装前先从托盘退出程序）。
-- **Windows x64 安装包**：[`tasknest_0.3.3_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.3/tasknest_0.3.3_x64-setup.exe)（约 2.39 MB）
-  SHA-256：`a3716407a3e3d0ec46149719c23329599306feaf4c64b5dfbf9af23e2aba42d3`
+- **Windows x64 安装包**：[`tasknest_0.3.4_x64-setup.exe`](https://github.com/lazyting/TaskNest/releases/download/v0.3.4/tasknest_0.3.4_x64-setup.exe)（约 2.49 MB）
+  SHA-256：`9abcccb72445032b844ec66bfb9e9f851954b19f0498e3094e7029aff70e0c14`
 
 安装步骤：
 
-1. 双击 `tasknest_0.3.3_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
+1. 双击 `tasknest_0.3.4_x64-setup.exe`，按向导安装；在安装页面可以**修改安装目录**。
 2. 默认安装到 `%LOCALAPPDATA%\tasknest`（路径和快捷方式均为纯 ASCII）；界面内产品名显示为「待办清单」。
 3. 安装完成后桌面与开始菜单会生成 `tasknest` 快捷方式，直接运行即可。
 4. 系统要求：Windows 10 / 11 x64，以及 WebView2 Runtime（Windows 11 自带；缺失时安装程序会自动下载安装）。
@@ -48,6 +48,7 @@
 - **主题**：Light / Dark / Mint / Warm 四套主题，两个窗口实时同步；界面日期统一为「年/月/日」中文格式。
 - **自定义背景图**：在主题之上叠加自定义背景图（PNG / JPG / WebP / BMP，≤ 8 MB，超大图片前端自动缩放到 2560px 以内）；支持背景图不透明度（0%～100%）、主题色遮罩（0%～90%，保证文字可读）、适应方式（铺满 / 适应）以及是否在悬浮组件显示；带透明通道的 PNG / WebP 在主窗口透出主题底色、在悬浮组件透出桌面，悬浮组件整体透明度 0% 时连背景图一起透明。图片保存在数据目录 `backgrounds/`，不写入数据库。
 - **列表序号与序号颜色**：今日待办、所有待办、周期任务、问题跟进、想法清单、日历选中日期、历史记录与悬浮组件中，未完成条目标题前显示序号；从 1 开始、上不封顶，同一页面多个分组整页连续编号（逾期接今日、普通待办接周期任务），已完成 / 已取消 / 终态条目不显示序号、不占用序号且保持原位置。设置页「外观主题」卡片底部提供紧凑的序号颜色面板：可自定义默认颜色（或跟随主题强调色），并按需为任意正整数序号添加单独颜色规则（按序号数字全局生效，未配置的序号使用默认色）；使用原生取色器，不引入第三方组件。
+- **提醒**：普通待办与周期任务都可设置提醒，提前量完全自定义。「提前时长」按明确截止时间（周期任务为默认截止时间）提前任意天/小时/分钟；「指定时刻」在截止日期（无截止日期时用计划日期）前 N 天的本地 HH:MM 提醒；上限 365 天，无日期待办不能设提醒。Rust 后台每 20 秒检查一次，包含尚未生成的未来周期记录前瞻；同一拍到点的多条提醒合并为一次。到点后打开桌面组件（不抢占焦点）并让组件窗口左右抖动，组件顶部显示提醒卡片，可完成、稍后提醒（5/10/30 分钟）或忽略，锁定时只禁用完成；错过 24 小时内且仍未完成的补发。Windows 同时发送系统通知（多条合并为一条），macOS / Linux 预留平台适配分支；提醒依赖程序保持运行。设置页「提醒」卡片可开关桌面组件提醒 / 系统通知并提供「发送测试提醒」；MCP 创建与更新任务支持 `reminder` 参数。
 - **MCP 服务**：设置页可开启本地 MCP（Streamable HTTP）服务，仅监听 `127.0.0.1` 且必须携带访问令牌，默认关闭；关闭时完全不监听端口。开启后 Claude Desktop / Claude Code 等 MCP 客户端可查询与操作任务（含无日期待办与一层子项）、问题跟进与想法清单（共 26 个工具，复用现有 Rust service 与 SQLite 数据，变更通过事件实时同步到界面）；应用锁定时拒绝写操作；支持自定义端口与重新生成令牌，自动校验 Host / Origin（仅回环地址、拒绝浏览器 Origin）。
 - **窗口与托盘**：关闭主窗口 / 隐藏悬浮组件即销毁对应 WebView 释放内存，全部关闭后托盘常驻（约 30 MB）；系统托盘菜单、开机启动开关。
 - **数据位置**：`todo.db` 保存在程序（安装）目录；设置页「数据位置」展示实际路径。
@@ -182,6 +183,13 @@ flowchart LR
 - 计数规则：待办执行记录仅 `status = 待办`（已完成 / 已取消不参与）；周期任务按今日执行记录判断（今日已完成 / 已取消不参与，今日无安排仍参与）；问题跟进 / 想法清单以 `isClosedStatus` 判断终态（已解决 / 已关闭 / 完成了 / 先放着不参与）。
 - 展示组件：`SeqBadge.vue` 读取 `settingsStore.seqColorFor(seq)`：单独规则 > 默认颜色 > 主题强调色（CSS 变量兜底 `--seq-color` / `--accent`），徽标背景由 `color-mix` 按 14% 生成。
 - 存储与校验：`app_settings` 中 `seq_color`（空表示跟随主题，或 `#rrggbb`）与 `seq_colors`（JSON 对象：序号 → `#rrggbb`）；后端仅接受小写化后的 `#RRGGBB` 与正整数序号，损坏或非法条目加载时忽略；设置变化通过 `settings:changed` 同步到主窗口与悬浮组件。设置页仅为已配置的序号生成规则行，序号可填任意正整数（前 `Number.isSafeInteger`、后端 `u64`），因此没有序号上限，也不会为未配置的大序号占用存储。
+
+### 提醒
+
+- 规则：`tasks.reminder` 保存 JSON，与 `RepeatRule` 一样按 `type` 区分。`before_due`（`minutes_before`，0 为截止时）以明确截止时刻为锚，要求填写截止时间（周期任务为默认截止时间）；`at_time`（`days_before` + 本地 `HH:MM`）以截止日期为锚，无截止日期时用计划日期。上限 365 天，无日期待办不能设提醒，校验在 `task_service` 入口完成。
+- 调度：`reminder_service` 每 20 秒一轮，先补齐启用中的周期任务到今天，再从三个来源收集候选：已有的待办执行记录、未来尚未生成的周期记录（按规则向前看 `lookahead_days` 天，不提前生成记录行）、`task_reminder_snooze` 稍后提醒；只取 `remind_at` 落在最近 24 小时窗口内且未完成的项，按 `(remind_at, task_id, plan_date)` 排序并按 `(task_id, plan_date, remind_at)` 去重。
+- 去重与交付：`claim_candidates` 用 `task_reminder_log` 主键 `(task_id, plan_date, remind_at)` 的 `INSERT OR IGNORE` 抢占，抢到才交付；所有已开启通道都失败时删除日志行，下一拍重试。弹窗通道调用 `open_widget_internal_for_reminder` 打开桌面组件（`widget_enabled=true`，不抢焦点），新窗口由 `ReminderPanel` 挂载时拉取快照并触发 `shake_widget_window` 抖动（约 50ms 一步移动窗口，约 500ms 后复位），已有窗口通过 `reminder:batch` 追加并再抖一次。同批多条合并为一个提醒卡片和一条系统通知（标题「待办清单 · N 条提醒」，正文最多列 3 个任务名）。
+- 动作：弹窗「完成」直接置为已完成（提前多天的提醒会按任务模板补建已完成记录，唯一约束保证当天补齐不重复）；「稍后提醒」upsert 到 `task_reminder_snooze`，到点作为候选再次触发；锁定时禁止完成、保留稍后提醒与忽略。系统通知经 `services/notifier` 平台适配层发送，Windows 使用 `tauri-plugin-notification`，macOS / Linux 预留分支返回未接入错误，不影响桌面组件提醒。
 
 ### MCP 服务
 
@@ -381,7 +389,8 @@ window:open-main  window:close-main
 - ✅ v0.3.1 修复验证：对 release 构建做实机输入模拟——连续快速点击悬浮组件标题栏后再拖动，窗口准确移动且可重复拖动，位置正确持久化；重复启动安装包时新进程退出码 0，已运行实例的主窗口被唤起并置于前台（主窗口已关闭时可重新创建）。`pnpm typecheck`、`cargo check` 通过。
 - ✅ v0.3.2 修复验证：在测试副本中模拟 MCP 启动时端口被占用——启动 6 秒后 `mcp_enabled` 仍保持 `true`（不再被静默改写）；释放端口后约 5 秒后台重试成功监听，`initialize` 返回 HTTP 200；`cargo test --lib` 24 个测试通过。
 - ✅ v0.3.3 列表序号与序号颜色：`pnpm typecheck`、`pnpm build` 通过；`cargo test --lib` 27 个测试通过（新增 3 个序号颜色加载/校验/反序列化测试）；实机编译运行验证：今日待办未完成项显示 1～4 徽标、历史记录跨日期分组连续编号且已完成项无序号、设置页序号颜色面板保持「外观主题」卡片底部一行紧凑布局，点击添加序号规则后正确保存为 `seq_colors={"1":"#3b82f6"}`。
-- ✅ 构建与安装：release 构建通过（v0.3.3 NSIS 安装包 2.39 MB）；NSIS 安装包经静默安装/卸载验证（默认目录 `%LOCALAPPDATA%\tasknest`、数据写入安装目录、卸载保留数据）；v0.3.3 安装包已发布到 GitHub Release（历史版本 Release 已清理，仓库仅保留最新版）。
+- ✅ v0.3.4 提醒功能：`cargo test --lib` 38 个测试通过（新增提醒规则校验/解析/前瞻、已有记录 / 未来周期记录 / 稍后提醒三来源收集、抢占幂等与释放、提前完成补建记录、锁定规则、队列与 MCP 参数解析）；`pnpm typecheck`、`pnpm build` 通过；开发版实机由用户验证桌面组件提醒卡片、抖动弹窗、合并提醒与系统通知；release 安装包静默升级安装成功（版本信息 0.3.4，原有 `todo.db` 与 `backgrounds/` 保留）。
+- ✅ 构建与安装：release 构建通过（v0.3.4 NSIS 安装包 2.49 MB，MSI 3.42 MiB）；v0.3.4 安装包已发布到 GitHub Release。
 - 说明：Windows 验证使用 `stable-x86_64-pc-windows-gnu` + MinGW-w64 链接；`Cargo.toml` 中 `crate-type = ["staticlib", "rlib"]`（不含 `cdylib`，避免 GNU ld 导出序号超限），MSVC 工具链同样适用。
-- 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试。
-- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.3 的 Windows 安装包为本地打包后上传。
+- 尚未验证：macOS 上的构建与行为（透明窗口、托盘、开机启动等，macOS 正式分发需 Apple Developer 签名与公证）；Windows 正式发布建议代码签名；开机启动开关未做自动化测试；macOS / Linux 的系统通知仅预留平台分支，未实机接入。
+- `.github/workflows/release.yml` 提供 tauri-action 的 Windows + macOS 自动构建工作流（推送 `v*` 标签或手动触发，会创建草稿 Release）；当前 v0.3.4 的 Windows 安装包为本地打包后上传。
