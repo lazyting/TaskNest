@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { api } from '@/api'
 import type { Occurrence, Subtask } from '@/types/task'
-import { STATUS_CANCELLED, STATUS_DONE, STATUS_TODO, TASK_TYPE_REPEAT } from '@/types/task'
+import { STATUS_CANCELLED, STATUS_DONE, STATUS_TODO, TASK_TYPE_NORMAL, TASK_TYPE_REPEAT } from '@/types/task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { describeOverdue } from '@/utils/overdue'
@@ -11,6 +11,7 @@ import { formatReminderLabel } from '@/utils/reminder'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 import SeqBadge from './SeqBadge.vue'
+import ReopenDialog from './ReopenDialog.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -35,6 +36,8 @@ const store = useTaskStore()
 const settings = useSettingsStore()
 const busy = ref(false)
 const busySubtaskId = ref<number | null>(null)
+const startBusy = ref(false)
+const reopenOpen = ref(false)
 
 const occ = computed(() => props.occurrence)
 const isDone = computed(() => occ.value.status === STATUS_DONE)
@@ -60,6 +63,22 @@ const planDateLabel = computed(() => (occ.value.planDate ? formatMonthDay(occ.va
 const subtasks = computed(() => occ.value.subtasks ?? [])
 const hasSubtasks = computed(() => subtasks.value.length > 0)
 const subtaskDone = computed(() => subtasks.value.filter((s) => s.isDone).length)
+/**
+ * 进行中：只能手动开始（started_at 非空且状态为待办），不会按计划时间或子项进度自动进入。
+ * 完成 / 取消 / 重开时由后端清空开始时间。
+ */
+const inProgress = computed(() => isTodo.value && occ.value.startedAt != null)
+/** 普通待办的待办状态可手动开始 / 暂停（周期任务是每日打卡，不参与进行中） */
+const canStart = computed(() => isTodo.value && occ.value.taskType === TASK_TYPE_NORMAL)
+/** 已逾期且处于进行中的普通待办可重开并另选时间 */
+const canReopen = computed(() => canStart.value && inProgress.value && occ.value.overdueState === 'overdue')
+/** 待办且有子项时用细进度条展示推进情况（已完成 / 已取消不展示进度条） */
+const showProgress = computed(() => isTodo.value && hasSubtasks.value)
+const progressPercent = computed(() =>
+  subtasks.value.length > 0 ? (subtaskDone.value / subtasks.value.length) * 100 : 0,
+)
+/** 已完成 / 已取消（或周期任务无子项）仍用文字 chip 展示子项数量；展示进度条时不重复显示 */
+const showSubtaskChip = computed(() => hasSubtasks.value && !showProgress.value)
 const repeatText = computed(() =>
   occ.value.taskType === TASK_TYPE_REPEAT && occ.value.repeatType > 0 ? repeatTypeLabel(occ.value.repeatType) : '',
 )
@@ -89,6 +108,20 @@ async function cancelTask() {
     toastError(e, '取消任务失败')
   } finally {
     busy.value = false
+  }
+}
+
+/** 手动开始 / 暂停（退出进行中）；数据变更通过后端 task:updated 事件刷新 */
+async function toggleInProgress() {
+  if (locked.value || startBusy.value) return
+  startBusy.value = true
+  try {
+    if (inProgress.value) await api.pauseOccurrence(occ.value.id)
+    else await api.startOccurrence(occ.value.id)
+  } catch (e) {
+    toastError(e, inProgress.value ? '暂停进行中失败' : '开始任务失败')
+  } finally {
+    startBusy.value = false
   }
 }
 
@@ -137,9 +170,29 @@ async function toggleSubtask(sub: Subtask) {
       <div class="task-title-row">
         <SeqBadge :value="seq" />
         <span class="task-title" :title="occ.title">{{ occ.title }}</span>
+        <span
+          v-if="inProgress"
+          class="tag tone-accent progress-tag"
+          title="已手动开始，尚未完成（点击暂停可退出进行中）"
+        >进行中</span>
         <span v-if="badge && badge.label" class="tag" :class="`tone-${badge.tone}`">
           <AppIcon :name="badge.icon" :size="11" />{{ badge.label }}
         </span>
+      </div>
+
+      <div v-if="showProgress" class="task-progress">
+        <span
+          class="task-progress-track"
+          role="progressbar"
+          :aria-valuenow="subtaskDone"
+          aria-valuemin="0"
+          :aria-valuemax="subtasks.length"
+          :aria-valuetext="`已完成 ${subtaskDone} / ${subtasks.length} 个子项`"
+          :title="`已完成 ${subtaskDone} / ${subtasks.length} 个子项`"
+        >
+          <i class="task-progress-fill" :style="{ width: `${progressPercent}%` }"></i>
+        </span>
+        <span class="task-progress-text">子项 {{ subtaskDone }}/{{ subtasks.length }}</span>
       </div>
 
       <div v-if="!compact && occ.description" class="task-desc">{{ occ.description }}</div>
@@ -167,7 +220,7 @@ async function toggleSubtask(sub: Subtask) {
         </div>
       </div>
 
-      <div v-if="!compact || showPlanDate || showUndated || repeatText || reminderLabel || showDefaultDueChip || hasSubtasks" class="task-meta">
+      <div v-if="!compact || showPlanDate || showUndated || repeatText || reminderLabel || showDefaultDueChip || showSubtaskChip" class="task-meta">
         <span v-if="showPlanDate" class="meta-chip">
           <AppIcon name="calendar" :size="11" />{{ planDateLabel }}
         </span>
@@ -186,7 +239,7 @@ async function toggleSubtask(sub: Subtask) {
         <span v-if="!compact && occ.completedAt" class="meta-chip">
           <AppIcon name="today" :size="11" />完成于 {{ formatDateTimeCN(occ.completedAt, true) }}
         </span>
-        <span v-if="hasSubtasks" class="meta-chip">
+        <span v-if="showSubtaskChip" class="meta-chip">
           <AppIcon name="list" :size="11" />子项 {{ subtaskDone }}/{{ subtasks.length }}
         </span>
         <span
@@ -200,6 +253,29 @@ async function toggleSubtask(sub: Subtask) {
     </div>
 
     <div v-if="(showActions || showHistory) && !compact" class="task-actions">
+      <button
+        v-if="showActions && canStart"
+        class="icon-btn"
+        :class="{ active: inProgress }"
+        type="button"
+        :title="inProgress ? '暂停（退出进行中）' : '开始（标记为进行中）'"
+        :aria-label="inProgress ? '暂停进行中' : '开始任务'"
+        :disabled="locked || startBusy"
+        @click="toggleInProgress"
+      >
+        <AppIcon :name="inProgress ? 'pause' : 'play'" :size="14" />
+      </button>
+      <button
+        v-if="showActions && canReopen"
+        class="icon-btn"
+        type="button"
+        title="重开 · 另选时间"
+        aria-label="重开并另选时间"
+        :disabled="locked"
+        @click="reopenOpen = true"
+      >
+        <AppIcon name="restore" :size="14" />
+      </button>
       <button
         v-if="showHistory"
         class="icon-btn"
@@ -229,6 +305,8 @@ async function toggleSubtask(sub: Subtask) {
         </button>
       </template>
     </div>
+
+    <ReopenDialog v-if="reopenOpen" :open="reopenOpen" :occurrence="occ" @close="reopenOpen = false" />
   </div>
 </template>
 
@@ -350,6 +428,48 @@ async function toggleSubtask(sub: Subtask) {
   text-decoration-style: dashed;
 }
 
+.progress-tag::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.task-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+}
+.task-progress-track {
+  width: 96px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-muted) 22%, transparent);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.compact .task-progress-track {
+  width: 72px;
+}
+.task-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.task-progress-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .task-desc {
   font-size: 12.5px;
   color: var(--text-secondary);
@@ -446,6 +566,10 @@ async function toggleSubtask(sub: Subtask) {
   flex-shrink: 0;
   opacity: 0.55;
   transition: opacity var(--transition);
+}
+.task-actions .icon-btn.active {
+  color: var(--accent);
+  opacity: 1;
 }
 .task-item:hover .task-actions,
 .task-item:focus-within .task-actions {

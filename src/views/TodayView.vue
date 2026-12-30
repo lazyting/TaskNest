@@ -24,10 +24,13 @@ const editingTask = ref<Task | null>(null)
 const editingOcc = ref<Occurrence | null>(null)
 const deleteTarget = ref<{ id: number; title: string; taskType: number } | null>(null)
 const deleting = ref(false)
+/** 所有手动进行中的普通待办（不受计划日期限制） */
+const inProgressItems = ref<Occurrence[]>([])
 
 async function load() {
   try {
-    await store.loadToday()
+    const [, inProgress] = await Promise.all([store.loadToday(), api.listInProgressTasks()])
+    inProgressItems.value = inProgress
   } catch (e) {
     toastError(e, '加载今日任务失败')
   }
@@ -37,6 +40,14 @@ watch(() => store.revision, load)
 
 const dateText = computed(() => formatDateCN(store.todayDate || todayStr()))
 const hasOverdue = computed(() => store.overdueItems.length > 0)
+/**
+ * 「进行中」独立区块：只显示尚未出现在逾期 / 今日任务列表里的进行中待办
+ * （例如未安排日期或计划在其他日期的任务），避免同一条任务重复出现。
+ */
+const inProgressExtra = computed(() => {
+  const shown = new Set([...store.overdueItems, ...store.todayItems].map((o) => o.id))
+  return inProgressItems.value.filter((o) => !shown.has(o.id))
+})
 const pendingCount = computed(() => Math.max(0, store.progress.total - store.progress.done))
 // 整页连续编号：逾期未完成在前，今日任务接着编号；已完成 / 已取消不显示序号也不占号
 const overdueSeq = computed(() => assignSequence(store.overdueItems, isOccurrenceCountable, 1))
@@ -121,6 +132,22 @@ async function confirmDelete() {
           <span class="stat-label">已取消</span>
         </div>
       </div>
+    </div>
+
+    <div v-if="inProgressExtra.length > 0" class="card in-progress-card">
+      <div class="section-title accent">
+        <AppIcon name="play" :size="14" />
+        进行中
+        <span class="count-pill">{{ inProgressExtra.length }}</span>
+      </div>
+      <TaskList
+        :items="inProgressExtra"
+        show-date
+        show-history
+        @edit="openEdit"
+        @delete="askDelete"
+        @history="emit('openHistory', $event)"
+      />
     </div>
 
     <div v-if="hasOverdue" class="card overdue-card">
@@ -218,5 +245,16 @@ async function confirmDelete() {
 .overdue-card {
   border-color: color-mix(in srgb, var(--danger) 30%, var(--border));
   background: color-mix(in srgb, var(--danger-soft) 30%, var(--bg-card));
+}
+.in-progress-card {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 22%, var(--bg-card));
+}
+.in-progress-card .section-title {
+  color: var(--accent);
+}
+.in-progress-card .count-pill {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 </style>

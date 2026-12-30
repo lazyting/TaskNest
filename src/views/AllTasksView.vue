@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { Occurrence, Task, TaskSummary } from '@/types/task'
 import { REPEAT_DAILY, STATUS_CANCELLED, STATUS_DONE, STATUS_TODO, TASK_TYPE_NORMAL, TASK_TYPE_REPEAT } from '@/types/task'
 import { api } from '@/api'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { assignSequence, isOccurrenceCountable, isRepeatSummaryCountable } from '@/utils/sequence'
+import { flashFocusTarget } from '@/utils/focus'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import TaskItem from '@/components/TaskItem.vue'
@@ -14,6 +15,7 @@ import RuleEditModal from '@/components/RuleEditModal.vue'
 import RepeatTaskCard from '@/components/RepeatTaskCard.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
+const props = withDefaults(defineProps<{ focusId?: number | null }>(), { focusId: null })
 const emit = defineEmits<{ openHistory: [taskId: number] }>()
 
 const store = useTaskStore()
@@ -50,6 +52,11 @@ const ruleTarget = ref<Task | null>(null)
 const deleteTarget = ref<{ id: number; title: string; taskType: number } | null>(null)
 const deleting = ref(false)
 
+async function focusCurrent() {
+  await nextTick()
+  if (props.focusId != null) flashFocusTarget(`[data-task-id="${props.focusId}"]`)
+}
+
 async function load() {
   try {
     await store.loadAllTasks({
@@ -58,10 +65,25 @@ async function load() {
       search: debouncedSearch.value.trim() || null,
       undated: dateFilter.value === 'all' ? null : dateFilter.value === 'undated',
     })
+    if (props.focusId != null) await focusCurrent()
   } catch (e) {
     toastError(e, '加载任务列表失败')
   }
 }
+
+// 从全局搜索结果跳转定位：清空筛选确保目标可见，加载后滚动并短暂高亮
+watch(
+  () => props.focusId,
+  (id) => {
+    if (id == null) return
+    statusFilter.value = 'all'
+    typeFilter.value = 'all'
+    dateFilter.value = 'all'
+    search.value = ''
+    debouncedSearch.value = ''
+    load()
+  },
+)
 
 onMounted(load)
 watch(() => store.revision, load)
@@ -243,6 +265,7 @@ function resetFilters() {
           <TaskItem
             v-for="(item, index) in normalSummaries"
             :key="item.summary.task.id"
+            :data-task-id="item.summary.task.id"
             :occurrence="item.occ"
             :seq="normalSeq.numbers[index] ?? null"
             show-date
@@ -263,6 +286,7 @@ function resetFilters() {
         <RepeatTaskCard
           v-for="(s, index) in repeatSummaries"
           :key="s.task.id"
+          :data-task-id="s.task.id"
           :summary="s"
           :seq="repeatSeq.numbers[index] ?? null"
           @history="emit('openHistory', $event)"

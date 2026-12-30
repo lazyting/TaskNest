@@ -113,6 +113,8 @@ export interface Occurrence {
   dueIsDefault: boolean
   status: number
   completedAt: string | null
+  /** 手动开始（标记进行中）的时间（UTC ISO）；null 表示未开始。进行中 = 待办状态且该字段非空 */
+  startedAt: string | null
   createdAt: string
   overdueState: OverdueState
   /** 与截止时间的差值秒数：延期/逾期为正，提前完成为负 */
@@ -192,6 +194,38 @@ export interface TaskFilter {
   search?: string | null
   /** true 只看无日期待办（未安排）；false 排除无日期待办；null 全部 */
   undated?: boolean | null
+  /** true 只看手动进行中（普通待办已开始且仍为待办）；false 排除进行中；null 全部 */
+  inProgress?: boolean | null
+}
+
+/** 逾期进行中的待办重开并另选时间：清空原截止时间，改为新的开始时间与可选的新截止时间 */
+export interface ReopenTaskInput {
+  occurrenceId: number
+  /** 新的开始日期 YYYY-MM-DD（必填，须不早于当前时间） */
+  planDate: string
+  /** 新的开始（计划）时间 HH:MM（可选；填了则精确到分钟比较） */
+  planTime?: string | null
+  /** 新的截止日期 YYYY-MM-DD（可选；不填则不判断延期） */
+  dueDate?: string | null
+  /** 新的截止时间 HH:MM（可选；需先填截止日期，留空按当天 23:59:59） */
+  dueTime?: string | null
+}
+
+/** 改期轨迹：重开并另选时间时记录的调整前后起止时间 */
+export interface TaskScheduleLog {
+  id: number
+  taskId: number
+  oldStartDate: string | null
+  oldPlanTime: string | null
+  oldDueDate: string | null
+  oldDueTime: string | null
+  oldDueAt: string | null
+  newStartDate: string | null
+  newPlanTime: string | null
+  newDueDate: string | null
+  newDueTime: string | null
+  newDueAt: string | null
+  createdAt: string
 }
 
 export interface HistoryFilter {

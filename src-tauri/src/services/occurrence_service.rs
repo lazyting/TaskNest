@@ -7,7 +7,7 @@ use crate::models::task::{ReminderRule, RepeatRule, TASK_TYPE_REPEAT};
 use crate::services::{overdue_service, subtask_service};
 
 /// 查询执行记录时统一的 SELECT 片段（JOIN 任务表以带出标题、规则等信息）
-pub const OCCURRENCE_SELECT: &str = "SELECT o.id, o.task_id, t.title, t.description, t.task_type, t.repeat_type, t.repeat_rule, t.reminder, o.plan_date, t.plan_time, o.due_at, t.default_due_time, t.due_is_default, o.status, o.completed_at, o.created_at FROM task_occurrences o JOIN tasks t ON t.id = o.task_id";
+pub const OCCURRENCE_SELECT: &str = "SELECT o.id, o.task_id, t.title, t.description, t.task_type, t.repeat_type, t.repeat_rule, t.reminder, o.plan_date, t.plan_time, o.due_at, t.default_due_time, t.due_is_default, o.status, o.completed_at, o.started_at, o.created_at FROM task_occurrences o JOIN tasks t ON t.id = o.task_id";
 
 /// 将 JOIN 查询的一行转换为 `OccurrenceDto`，并在此处统一计算延期状态
 pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusqlite::Result<OccurrenceDto> {
@@ -62,6 +62,7 @@ pub fn occurrence_from_row(row: &rusqlite::Row<'_>, now: DateTime<Utc>) -> rusql
         due_is_default,
         status,
         completed_at,
+        started_at: row.get("started_at")?,
         created_at: row.get("created_at")?,
         overdue_state,
         delay_seconds,

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { Occurrence, ReminderRule, Task } from '@/types/task'
+import type { Occurrence, ReminderRule, Task, TaskScheduleLog } from '@/types/task'
 import { REPEAT_NONE, TASK_TYPE_REPEAT, type RepeatValue } from '@/types/task'
 import { api } from '@/api'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { isoToLocalDate, isoToLocalTime, todayStr } from '@/utils/format'
+import { describeScheduleLog, startTimeError } from '@/utils/schedule'
 import { defaultRuleFor, ruleToText, validateRepeatValue } from '@/utils/repeat'
 import {
   MAX_REMINDER_DAYS,
@@ -72,6 +73,8 @@ const defaultDueTime = ref('')
 const endDate = ref('')
 const error = ref('')
 const saving = ref(false)
+/** 编辑普通待办时展示的改期轨迹（重开改期记录） */
+const scheduleLogs = ref<TaskScheduleLog[]>([])
 const titleInput = ref<HTMLInputElement | null>(null)
 const settings = useSettingsStore()
 
@@ -222,6 +225,18 @@ function resetForm() {
   saving.value = false
   subtaskKeySeq = 0
   subtaskRows.value = []
+  scheduleLogs.value = []
+  if (t && o && t.taskType !== TASK_TYPE_REPEAT) {
+    const taskId = t.id
+    api
+      .getTaskScheduleLogs(taskId)
+      .then((logs) => {
+        if (props.task?.id === taskId) scheduleLogs.value = logs
+      })
+      .catch(() => {
+        /* 轨迹加载失败不影响编辑 */
+      })
+  }
   if (t && t.taskType === TASK_TYPE_REPEAT) {
     title.value = t.title
     description.value = t.description
@@ -332,6 +347,23 @@ async function submit() {
   if (mustRepeat.value && repeat.value.repeatType === REPEAT_NONE) {
     error.value = '周期任务必须选择重复规则'
     return
+  }
+
+  // 普通待办的开始时间（计划日期 + 可选计划时间）须不早于当前时间；
+  // 编辑旧任务时开始时间未改动则放行（与后端口径一致）
+  if (!isRepeatMode.value) {
+    const originalStartDate = props.task ? (props.task.startDate ?? '') : null
+    const originalPlanTime = props.task ? (props.task.planTime ?? '') : null
+    const nextPlanTime = planDate.value ? planTime.value || '' : ''
+    const startChanged =
+      !props.task || planDate.value !== originalStartDate || nextPlanTime !== (originalPlanTime ?? '')
+    if (startChanged) {
+      const startErr = startTimeError(planDate.value, nextPlanTime)
+      if (startErr) {
+        error.value = startErr
+        return
+      }
+    }
   }
 
   const reminderResult = buildReminderForSubmit()
@@ -539,7 +571,14 @@ async function submit() {
               <p class="field-hint due-hint">
                 不选择截止日期则不判断延期；只选择截止日期、不选择时间时，按截止日期当天 23:59:59 作为截止时间（默认不显示时间）。
                 不设置计划日期时，待办会放入「未安排」，不进入今日任务与日历，也不会逾期。
+                开始时间（计划日期 + 计划时间）须不早于当前时间：填了计划时间按分钟比较，只选日期时今天及以后允许。
               </p>
+              <div v-if="scheduleLogs.length > 0" class="schedule-log-box">
+                <span class="field-label">改期轨迹</span>
+                <ul class="schedule-log-list">
+                  <li v-for="log in scheduleLogs" :key="log.id">{{ describeScheduleLog(log) }}</li>
+                </ul>
+              </div>
             </template>
 
             <template v-if="isRepeatMode">
@@ -808,6 +847,24 @@ async function submit() {
 }
 .due-hint {
   margin-top: -8px;
+}
+.schedule-log-box {
+  display: flex;
+  flex-direction: column;
+  margin-top: -4px;
+}
+.schedule-log-list {
+  margin: 0;
+  padding: 8px 12px 8px 26px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  word-break: break-word;
+  max-height: 130px;
+  overflow-y: auto;
 }
 .reminder-mode {
   align-self: flex-start;

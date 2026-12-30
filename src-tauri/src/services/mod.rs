@@ -4,6 +4,7 @@ pub mod occurrence_service;
 pub mod overdue_service;
 pub mod reminder_service;
 pub mod repeat_service;
+pub mod search_service;
 pub mod settings_service;
 pub mod task_service;
 pub mod work_item_service;

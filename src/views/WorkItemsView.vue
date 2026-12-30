@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { api } from '@/api'
@@ -7,6 +7,7 @@ import type { WorkItem, WorkItemTaskDraft } from '@/types/workItem'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { PRIORITY_OPTIONS, kindMeta, statusOptions } from '@/utils/workItem'
 import { assignSequence, isWorkItemCountable } from '@/utils/sequence'
+import { flashFocusTarget } from '@/utils/focus'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import WorkItemCard from '@/components/WorkItemCard.vue'
@@ -14,7 +15,7 @@ import WorkItemForm from '@/components/WorkItemForm.vue'
 import TaskForm from '@/components/TaskForm.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
-const props = defineProps<{ kind: number }>()
+const props = withDefaults(defineProps<{ kind: number; focusId?: number | null }>(), { focusId: null })
 
 const settings = useSettingsStore()
 
@@ -75,10 +76,28 @@ async function load() {
       priority: priorityFilter.value === 'all' ? null : priorityFilter.value,
       search: debouncedSearch.value.trim() || null,
     })
+    if (props.focusId != null) {
+      const id = props.focusId
+      await nextTick()
+      flashFocusTarget(`[data-work-item-id="${id}"]`)
+    }
   } catch (e) {
     toastError(e, `加载${meta.value.label}失败`)
   }
 }
+
+// 从全局搜索结果跳转定位：清空筛选确保目标可见，加载后滚动并短暂高亮
+watch(
+  () => props.focusId,
+  (id) => {
+    if (id == null) return
+    statusFilter.value = 'all'
+    priorityFilter.value = 'all'
+    search.value = ''
+    debouncedSearch.value = ''
+    load()
+  },
+)
 
 /** 后端（界面或 MCP）写入后广播事件，短防抖刷新列表 */
 function scheduleReload() {
@@ -248,6 +267,7 @@ function resetFilters() {
       <WorkItemCard
         v-for="(item, index) in items"
         :key="item.id"
+        :data-work-item-id="item.id"
         :item="item"
         :kind="kind"
         :seq="itemSeq.numbers[index] ?? null"

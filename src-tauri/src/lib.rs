@@ -17,6 +17,7 @@ use tauri_plugin_autostart::MacosLauncher;
 use commands::background_commands::*;
 use commands::reminder_commands::*;
 use commands::repeat_commands::*;
+use commands::search_commands::*;
 use commands::settings_commands::*;
 use commands::subtask_commands::*;
 use commands::task_commands::*;
@@ -252,6 +253,14 @@ pub fn run() {
             get_task_history,
             get_calendar_summary,
             get_occurrences_by_date,
+            // 手动进行中与重开改期
+            start_occurrence,
+            pause_occurrence,
+            reopen_task,
+            list_in_progress_tasks,
+            get_task_schedule_logs,
+            // 全局搜索
+            search_all,
             // 待办子项（一层）
             list_subtasks,
             create_subtask,

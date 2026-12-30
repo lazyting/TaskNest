@@ -320,16 +320,18 @@ pub fn update_subtask(state: &AppState, input: UpdateSubtaskInput) -> AppResult<
                     |row| row.get(0),
                 )?;
                 if remaining == 0 {
+                    // 全部子项勾完 = 自动完成父任务，同时清空手动开始时间（退出进行中）
                     tx.execute(
-                        "UPDATE task_occurrences SET status = ?1, completed_at = ?2 WHERE id = ?3",
+                        "UPDATE task_occurrences SET status = ?1, completed_at = ?2, started_at = NULL WHERE id = ?3",
                         params![STATUS_DONE, now, current.occurrence_id],
                     )?;
                     parent_status = STATUS_DONE;
                     completed_parent = true;
                 }
             } else if !done && parent_status == STATUS_DONE {
+                // 取消勾选子项会重新打开已完成任务，回到普通待办（不自动恢复进行中）
                 tx.execute(
-                    "UPDATE task_occurrences SET status = ?1, completed_at = NULL WHERE id = ?2",
+                    "UPDATE task_occurrences SET status = ?1, completed_at = NULL, started_at = NULL WHERE id = ?2",
                     params![STATUS_TODO, current.occurrence_id],
                 )?;
                 parent_status = STATUS_TODO;
@@ -424,7 +426,7 @@ mod tests {
     #[test]
     fn create_task_with_subtasks_and_embed_in_dto() {
         let state = test_state();
-        let task = create_task(&state, Some("2026-12-25"), &["订机票", "订酒店"]);
+        let task = create_task(&state, Some("2099-12-25"), &["订机票", "订酒店"]);
         let occ = occurrence_of(&state, task.id);
         assert_eq!(occ.subtasks.len(), 2);
         assert_eq!(occ.subtasks[0].title, "订机票");

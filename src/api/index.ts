@@ -6,10 +6,12 @@ import type {
   HistoryFilter,
   Occurrence,
   RepeatStatistics,
+  ReopenTaskInput,
   Subtask,
   SubtaskUpdateResult,
   Task,
   TaskFilter,
+  TaskScheduleLog,
   TaskSummary,
   TodayTasks,
   UpdateRepeatRuleInput,
@@ -18,6 +20,7 @@ import type {
 } from '@/types/task'
 import type { AppSettings, SettingsPatch } from '@/types/settings'
 import type { PendingBatch } from '@/types/reminder'
+import type { SearchResultItem } from '@/types/search'
 import type {
   ConvertWorkItemInput,
   CreateWorkItemInput,
@@ -49,6 +52,18 @@ export const api = {
   getCalendarSummary: (year: number, month: number) => invoke<DaySummary[]>('get_calendar_summary', { year, month }),
   getOccurrencesByDate: (date: string) => invoke<Occurrence[]>('get_occurrences_by_date', { date }),
 
+  // ---------- 手动进行中与重开改期 ----------
+  /** 手动开始（标记进行中）：仅普通待办的待办状态可用 */
+  startOccurrence: (id: number) => invoke<Occurrence>('start_occurrence', { id }),
+  /** 暂停（退出进行中）：清空开始时间，回到普通待办 */
+  pauseOccurrence: (id: number) => invoke<Occurrence>('pause_occurrence', { id }),
+  /** 逾期进行中的待办重开并另选时间（清空原截止时间，写入改期轨迹） */
+  reopenTask: (input: ReopenTaskInput) => invoke<Occurrence>('reopen_task', { input }),
+  /** 查询所有手动进行中的普通待办（不受计划日期限制） */
+  listInProgressTasks: () => invoke<Occurrence[]>('list_in_progress_tasks'),
+  /** 查询任务的改期轨迹（最新的在前） */
+  getTaskScheduleLogs: (taskId: number) => invoke<TaskScheduleLog[]>('get_task_schedule_logs', { taskId }),
+
   // ---------- 待办子项（一层） ----------
   listSubtasks: (taskId: number) => invoke<Subtask[]>('list_subtasks', { taskId }),
   createSubtask: (taskId: number, title: string) => invoke<Subtask>('create_subtask', { taskId, title }),
@@ -75,6 +90,10 @@ export const api = {
   /** 将清单条目转为普通待办并建立关联（不改变条目状态） */
   convertWorkItemToTask: (input: ConvertWorkItemInput) =>
     invoke<Task>('convert_work_item_to_task', { input }),
+
+  // ---------- 全局搜索 ----------
+  /** 在待办、周期任务、子项、问题跟进与想法清单中按字面匹配并排序返回 */
+  searchAll: (query: string) => invoke<SearchResultItem[]>('search_all', { query }),
 
   // ---------- 设置与数据管理 ----------
   getAppSettings: () => invoke<AppSettings>('get_app_settings'),

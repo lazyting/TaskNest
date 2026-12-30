@@ -1139,7 +1139,7 @@ mod tests {
         let old = create_normal(
             &state,
             "超过窗口",
-            Some("2026-12-29"),
+            Some("2026-12-30"),
             None,
             None,
             Some(ReminderRule::AtTime {
@@ -1148,6 +1148,17 @@ mod tests {
             }),
         )
         .unwrap();
+        // 创建后回写为更早的计划日期，模拟历史任务（新建时开始时间不能早于当前时间）
+        {
+            let conn = state.conn().unwrap();
+            conn.execute("UPDATE tasks SET start_date = '2026-12-29' WHERE id = ?1", [old.id])
+                .unwrap();
+            conn.execute(
+                "UPDATE task_occurrences SET plan_date = '2026-12-29' WHERE task_id = ?1",
+                [old.id],
+            )
+            .unwrap();
+        }
         let no_reminder = create_normal(
             &state,
             "无提醒",

@@ -48,6 +48,9 @@ pub struct OccurrenceDto {
     pub due_is_default: bool,
     pub status: i64,
     pub completed_at: Option<String>,
+    /// 手动开始（标记进行中）的时间（UTC ISO 8601）；None 表示未开始。
+    /// 「进行中」= 状态为待办且该字段非空（不会按计划时间自动开始）。
+    pub started_at: Option<String>,
     pub created_at: String,
     pub overdue_state: OverdueState,
     /// 与截止时间的差值秒数：延期/逾期为正，提前完成为负
@@ -118,4 +121,43 @@ pub struct HistoryFilter {
     pub from_date: Option<String>,
     pub to_date: Option<String>,
     pub status: Option<i64>,
+}
+
+/// 逾期进行中的待办「重开并另选时间」入参：
+/// 清空原截止时间，改为新选的开始时间（计划日期 + 可选计划时间）与可选的新截止时间，并回到待办状态。
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReopenTaskInput {
+    /// 要重开的执行记录 ID（普通待办的唯一执行记录）
+    pub occurrence_id: i64,
+    /// 新的开始日期 YYYY-MM-DD（必填，须不早于当前时间）
+    pub plan_date: String,
+    /// 新的开始（计划）时间 HH:MM（可选；填写时开始日期+时间须不早于当前分钟）
+    #[serde(default)]
+    pub plan_time: Option<String>,
+    /// 新的截止日期 YYYY-MM-DD（可选；不填则不判断延期）
+    #[serde(default)]
+    pub due_date: Option<String>,
+    /// 新的截止时间 HH:MM（可选；需先填截止日期，留空按当天 23:59:59）
+    #[serde(default)]
+    pub due_time: Option<String>,
+}
+
+/// 改期轨迹记录：逾期进行中任务重开时保存调整前后的起止时间
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskScheduleLog {
+    pub id: i64,
+    pub task_id: i64,
+    pub old_start_date: Option<String>,
+    pub old_plan_time: Option<String>,
+    pub old_due_date: Option<String>,
+    pub old_due_time: Option<String>,
+    pub old_due_at: Option<String>,
+    pub new_start_date: Option<String>,
+    pub new_plan_time: Option<String>,
+    pub new_due_date: Option<String>,
+    pub new_due_time: Option<String>,
+    pub new_due_at: Option<String>,
+    pub created_at: String,
 }

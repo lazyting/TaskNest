@@ -268,6 +268,8 @@ struct ListTasksParams {
     search: Option<String>,
     /// 是否按日期筛选：true 只看无日期的普通待办（未安排）；false 排除无日期待办；不填为全部
     undated: Option<bool>,
+    /// 是否按手动进行中筛选：true 只看已手动开始（start_task）且仍为待办的普通待办；false 排除进行中；不填为全部（周期任务不会处于进行中）
+    in_progress: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -538,9 +540,74 @@ impl TaskNestMcp {
             task_type: p.task_type,
             search: p.search,
             undated: p.undated,
+            in_progress: p.in_progress,
         };
         let res = task_service::get_tasks(&state, Some(filter)).map_err(|e| e.to_string())?;
         pretty(&res)
+    }
+
+    #[tool(description = "查询当前处于「进行中」的事项：tasks 为已手动开始（start_task）且仍为待办的普通待办（含 startedAt 开始时间、子项进度 subtasks、描述等）；workItems 为问题跟进中「处理中」与想法清单中「进行中」的条目（含关联待办 linkedTasks）。待办的进行中只能手动开始，不会按计划时间自动进入；已逾期的进行中待办会同时带 overdueState=overdue。")]
+    fn list_in_progress(&self) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let tasks = task_service::list_in_progress_tasks(&state).map_err(|e| e.to_string())?;
+        let work_items = {
+            let conn = state.conn().map_err(|e| e.to_string())?;
+            let mut items = work_item_service::list_work_items(
+                &conn,
+                Some(WorkItemFilter {
+                    kind: Some(0),    // 问题跟进
+                    status: Some(1),  // 处理中
+                    priority: None,
+                    search: None,
+                }),
+            )
+            .map_err(|e| e.to_string())?;
+            let mut ideas = work_item_service::list_work_items(
+                &conn,
+                Some(WorkItemFilter {
+                    kind: Some(1),    // 想法清单
+                    status: Some(2),  // 进行中
+                    priority: None,
+                    search: None,
+                }),
+            )
+            .map_err(|e| e.to_string())?;
+            items.append(&mut ideas);
+            items
+        };
+        pretty(&json!({ "tasks": tasks, "workItems": work_items }))
+    }
+
+    #[tool(description = "手动开始一个普通待办（标记为进行中，记录开始时间为当前时间；已开始时重复调用保持原开始时间不变）。仅普通待办且状态为待办时可用。进行中必须手动开始，不会因为到了计划时间自动进入；不想继续时用 pause_task 退出。应用锁定状态下会拒绝写入。")]
+    fn start_task(&self, Parameters(p): Parameters<TaskIdOnlyParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let occurrence_id = {
+            let conn = state.conn().map_err(|e| e.to_string())?;
+            task_service::normal_occurrence_id(&conn, p.task_id).map_err(|e| e.to_string())?
+        };
+        let occ =
+            task_service::start_occurrence(&state, occurrence_id).map_err(|e| e.to_string())?;
+        self.emit(
+            "task:updated",
+            json!({ "taskId": occ.task_id, "occurrenceId": occ.id }),
+        );
+        pretty(&occ)
+    }
+
+    #[tool(description = "暂停一个进行中的普通待办：清空开始时间并回到普通待办（计划/截止/子项保持不变），之后需要再次 start_task 才会重新进入进行中。应用锁定状态下会拒绝写入。")]
+    fn pause_task(&self, Parameters(p): Parameters<TaskIdOnlyParams>) -> Result<String, String> {
+        let state = self.app.state::<AppState>();
+        let occurrence_id = {
+            let conn = state.conn().map_err(|e| e.to_string())?;
+            task_service::normal_occurrence_id(&conn, p.task_id).map_err(|e| e.to_string())?
+        };
+        let occ =
+            task_service::pause_occurrence(&state, occurrence_id).map_err(|e| e.to_string())?;
+        self.emit(
+            "task:updated",
+            json!({ "taskId": occ.task_id, "occurrenceId": occ.id }),
+        );
+        pretty(&occ)
     }
 
     #[tool(description = "按 ID 查询单个任务模板的详细信息（含周期规则、计划/截止日期时间等）。")]
@@ -580,7 +647,7 @@ impl TaskNestMcp {
         pretty(&res)
     }
 
-    #[tool(description = "创建普通待办（不填 plan_date 表示无日期待办 / 未安排，不进今日任务与日历也不会逾期；可附带一层子项 subtasks，最多 50 条、每条 ≤ 200 字）。只填截止日期不填截止时间时默认按当天 23:59:59 截止；应用锁定状态下会拒绝写入。")]
+    #[tool(description = "创建普通待办（不填 plan_date 表示无日期待办 / 未安排，不进今日任务与日历也不会逾期；可附带一层子项 subtasks，最多 50 条、每条 ≤ 200 字）。普通待办的开始时间（plan_date + 可选 plan_time）必须不早于当前时间：填了 plan_time 时精确到分钟比较，只填 plan_date 时今天及以后允许。只填截止日期不填截止时间时默认按当天 23:59:59 截止；应用锁定状态下会拒绝写入。")]
     fn create_task(&self, Parameters(p): Parameters<CreateTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let reminder = match p.reminder {
@@ -602,7 +669,7 @@ impl TaskNestMcp {
         pretty(&task)
     }
 
-    #[tool(description = "修改任务：普通待办可修改标题、描述、计划日期/时间、截止日期/时间（plan_date 传空字符串改为无日期待办并清空截止时间）；周期任务可修改标题、描述、默认截止时间、结束日期。未提供的字段保持原值；reminder 可省略（保持原值）、传 null（清除提醒）或传对象（替换规则）；子项请使用 create_subtask / update_subtask / delete_subtask。")]
+    #[tool(description = "修改任务：普通待办可修改标题、描述、计划日期/时间、截止日期/时间（plan_date 传空字符串改为无日期待办并清空截止时间）；周期任务可修改标题、描述、默认截止时间、结束日期。普通待办改动开始时间（plan_date / plan_time）时必须不早于当前时间（填了 plan_time 精确到分钟，只填日期今天及以后允许）；未改动开始时间则放行。未提供的字段保持原值；reminder 可省略（保持原值）、传 null（清除提醒）或传对象（替换规则）；子项请使用 create_subtask / update_subtask / delete_subtask。")]
     fn update_task(&self, Parameters(p): Parameters<UpdateTaskParams>) -> Result<String, String> {
         let state = self.app.state::<AppState>();
         let existing = {
@@ -853,7 +920,7 @@ impl TaskNestMcp {
         pretty(&json!({ "deleted": true, "id": item.id, "kind": item.kind }))
     }
 
-    #[tool(description = "把一条想法 / 问题清单条目转为普通待办并建立关联（一条条目可转多条待办；不改变条目状态）。title、description 不传则沿用条目原值；subtasks 不传或传 null 时解析条目描述中以 `- `、`* `、`• ` 开头的行作为子项（每行截断到 200 字、最多 50 条，说明行与备注行不算），传入数组（可为空）则完全以传入为准（推荐由 agent 把需求改写成可执行步骤，如「将 X 合入 main」「部署并重启」「验收：…」）。不填 plan_date 即无日期待办；其余日期与提醒字段同 create_task。应用锁定状态下会拒绝写入。")]
+    #[tool(description = "把一条想法 / 问题清单条目转为普通待办并建立关联（一条条目可转多条待办；不改变条目状态）。title、description 不传则沿用条目原值；subtasks 不传或传 null 时解析条目描述中以 `- `、`* `、`• ` 开头的行作为子项（每行截断到 200 字、最多 50 条，说明行与备注行不算），传入数组（可为空）则完全以传入为准（推荐由 agent 把需求改写成可执行步骤，如「将 X 合入 main」「部署并重启」「验收：…」）。不填 plan_date 即无日期待办；开始时间须不早于当前时间；其余日期与提醒字段同 create_task。应用锁定状态下会拒绝写入。")]
     fn convert_work_item_to_task(
         &self,
         Parameters(p): Parameters<ConvertWorkItemToTaskParams>,
@@ -943,7 +1010,7 @@ impl TaskNestMcp {
 
 #[rmcp::tool_handler(
     name = "tasknest",
-    instructions = "待办清单（TaskNest）本地 MCP 服务：可读取今日/所有/周期任务、日历与历史记录，以及问题跟进 / 想法清单，并创建、修改、完成、取消、删除任务与清单条目；普通待办支持无日期（未安排）与一层子项，清单条目可通过 convert_work_item_to_task 转为待办并建立关联。日期使用本地日期 YYYY-MM-DD，时间使用 HH:MM。清单描述书写约定：每条具体要点单独一行以 `- ` 开头，来源说明（如「合并原 …：」）与备注用普通行、不要加 `- `；转待办时默认把 `- `、`* `、`• ` 开头的行解析为待办子项（每行截断到 200 字、最多 50 条），显式传入 subtasks 则以传入为准。应用处于锁定状态时写操作会被拒绝。"
+    instructions = "待办清单（TaskNest）本地 MCP 服务：可读取今日/所有/周期任务、日历与历史记录，以及问题跟进 / 想法清单，并创建、修改、完成、取消、删除任务与清单条目；普通待办支持无日期（未安排）与一层子项，清单条目可通过 convert_work_item_to_task 转为待办并建立关联。日期使用本地日期 YYYY-MM-DD，时间使用 HH:MM。普通待办的开始时间（计划日期 + 可选计划时间）必须不早于当前时间：填了计划时间按分钟比较，只填日期时今天及以后允许。待办「进行中」只能手动开始（start_task 记录开始时间；pause_task 退出），不会按计划时间或子项进度自动进入；查询进行中的事项用 list_in_progress（待办 + 清单），也可用 list_tasks 的 in_progress 参数筛选待办；逾期的进行中待办 overdueState 为 overdue。清单描述书写约定：每条具体要点单独一行以 `- ` 开头，来源说明（如「合并原 …：」）与备注用普通行、不要加 `- `；转待办时默认把 `- `、`* `、`• ` 开头的行解析为待办子项（每行截断到 200 字、最多 50 条），显式传入 subtasks 则以传入为准。应用处于锁定状态时写操作会被拒绝。"
 )]
 impl rmcp::ServerHandler for TaskNestMcp {}
 

@@ -678,3 +678,20 @@ select.input {
 .lock-fade-leave-to {
   opacity: 0;
 }
+
+/* 全局搜索跳转定位时的短暂高亮描边 */
+.focus-flash {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+  animation: focus-flash-fade 2s ease;
+}
+@keyframes focus-flash-fade {
+  0%,
+  65% {
+    outline-color: var(--accent);
+  }
+  100% {
+    outline-color: transparent;
+  }
+}

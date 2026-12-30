@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { Task, TaskSummary } from '@/types/task'
 import { REPEAT_DAILY } from '@/types/task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { assignSequence, isRepeatSummaryCountable } from '@/utils/sequence'
+import { flashFocusTarget } from '@/utils/focus'
 import { toast, toastError } from '@/utils/toast'
 import AppIcon from '@/components/AppIcon.vue'
 import RepeatTaskCard from '@/components/RepeatTaskCard.vue'
@@ -12,6 +13,7 @@ import TaskForm from '@/components/TaskForm.vue'
 import RuleEditModal from '@/components/RuleEditModal.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
+const props = withDefaults(defineProps<{ focusId?: number | null }>(), { focusId: null })
 const emit = defineEmits<{ openHistory: [taskId: number] }>()
 
 const store = useTaskStore()
@@ -26,10 +28,22 @@ const deleting = ref(false)
 async function load() {
   try {
     await store.loadRepeatTasks()
+    if (props.focusId != null) {
+      const id = props.focusId
+      await nextTick()
+      flashFocusTarget(`[data-task-id="${id}"]`)
+    }
   } catch (e) {
     toastError(e, '加载周期任务失败')
   }
 }
+// 从全局搜索结果跳转定位
+watch(
+  () => props.focusId,
+  (id) => {
+    if (id != null) load()
+  },
+)
 onMounted(load)
 watch(() => store.revision, load)
 
@@ -112,6 +126,7 @@ async function confirmDelete() {
       <RepeatTaskCard
         v-for="(s, index) in store.repeatTasks"
         :key="s.task.id"
+        :data-task-id="s.task.id"
         :summary="s"
         :seq="repeatSeq.numbers[index] ?? null"
         :stats="store.repeatStats[s.task.id] ?? null"

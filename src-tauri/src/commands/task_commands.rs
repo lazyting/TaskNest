@@ -1,7 +1,9 @@
 use tauri::{AppHandle, Emitter, State};
 
 use crate::error::AppResult;
-use crate::models::occurrence::{DaySummary, HistoryFilter, OccurrenceDto, TodayTasksDto};
+use crate::models::occurrence::{
+    DaySummary, HistoryFilter, OccurrenceDto, ReopenTaskInput, TaskScheduleLog, TodayTasksDto,
+};
 use crate::models::task::{CreateTaskInput, Task, TaskFilter, TaskSummary, UpdateTaskInput};
 use crate::services::task_service;
 use crate::AppState;
@@ -131,4 +133,64 @@ pub fn get_occurrences_by_date(
     date: String,
 ) -> AppResult<Vec<OccurrenceDto>> {
     task_service::get_occurrences_by_date(&state, &date)
+}
+
+/// 手动开始（标记进行中）：仅普通待办的待办状态可用
+#[tauri::command]
+pub fn start_occurrence(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> AppResult<OccurrenceDto> {
+    let occ = task_service::start_occurrence(&state, id)?;
+    let _ = app.emit(
+        "task:updated",
+        serde_json::json!({ "occurrenceId": occ.id, "taskId": occ.task_id }),
+    );
+    Ok(occ)
+}
+
+/// 暂停（退出进行中）：清空开始时间，回到普通待办
+#[tauri::command]
+pub fn pause_occurrence(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> AppResult<OccurrenceDto> {
+    let occ = task_service::pause_occurrence(&state, id)?;
+    let _ = app.emit(
+        "task:updated",
+        serde_json::json!({ "occurrenceId": occ.id, "taskId": occ.task_id }),
+    );
+    Ok(occ)
+}
+
+/// 逾期进行中的待办重开并另选时间：清空原截止时间、回到待办并记录改期轨迹
+#[tauri::command]
+pub fn reopen_task(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: ReopenTaskInput,
+) -> AppResult<OccurrenceDto> {
+    let occ = task_service::reopen_task(&state, input)?;
+    let _ = app.emit(
+        "task:updated",
+        serde_json::json!({ "occurrenceId": occ.id, "taskId": occ.task_id }),
+    );
+    Ok(occ)
+}
+
+/// 查询所有手动进行中的普通待办（不受计划日期限制）
+#[tauri::command]
+pub fn list_in_progress_tasks(state: State<'_, AppState>) -> AppResult<Vec<OccurrenceDto>> {
+    task_service::list_in_progress_tasks(&state)
+}
+
+/// 查询任务的改期轨迹（重开改期记录，最新的在前）
+#[tauri::command]
+pub fn get_task_schedule_logs(
+    state: State<'_, AppState>,
+    task_id: i64,
+) -> AppResult<Vec<TaskScheduleLog>> {
+    task_service::get_task_schedule_logs(&state, task_id)
 }

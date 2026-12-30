@@ -472,6 +472,9 @@ pub struct TaskFilter {
     pub search: Option<String>,
     /// 是否按日期筛选：Some(true) 只看无日期的普通待办；Some(false) 排除无日期待办；None 全部
     pub undated: Option<bool>,
+    /// 是否按手动进行中筛选：Some(true) 只看进行中（普通待办已手动开始且状态仍为待办）；
+    /// Some(false) 排除进行中；None 全部
+    pub in_progress: Option<bool>,
 }
 
 /// 任务列表项：任务模板 + 规则描述 + 执行统计
