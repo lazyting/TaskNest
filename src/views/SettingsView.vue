@@ -1007,7 +1007,7 @@ function onVersionClick() {
     <div class="card about-card">
       <div class="about-logo"><AppIcon name="today" :size="20" /></div>
       <div class="about-text">
-        <div class="about-name">待办清单 <span class="about-version" @click="onVersionClick">v0.3.5</span></div>
+        <div class="about-name">待办清单 <span class="about-version" @click="onVersionClick">v0.3.6</span></div>
         <div class="about-desc">
           轻量级、跨平台、本地运行的个人待办与周期任务管理工具 · Tauri 2 + Rust + Vue 3 + TypeScript + SQLite
         </div>
