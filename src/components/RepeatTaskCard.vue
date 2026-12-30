@@ -81,8 +81,11 @@ function togglePause() {
   <article class="repeat-card card" :class="{ paused: !task.isActive }">
     <div class="repeat-main">
       <div class="repeat-head">
-        <SeqBadge :value="seq" />
-        <span class="repeat-title">{{ task.title }}</span>
+        <!-- 序号与标题固定同一行：宽度不足时标题在自身区域内换行 -->
+        <div class="repeat-title-main">
+          <SeqBadge :value="seq" />
+          <span class="repeat-title">{{ task.title }}</span>
+        </div>
         <span class="tag tone-accent"><AppIcon name="repeat" :size="11" />{{ summary.ruleText }}</span>
         <span v-if="!task.isActive" class="tag tone-warning"><AppIcon name="pause" :size="11" />已暂停</span>
         <span v-else class="tag tone-success"><AppIcon name="play" :size="11" />进行中</span>
@@ -196,15 +199,26 @@ function togglePause() {
 }
 .repeat-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 6px;
 }
+.repeat-title-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
 .repeat-title {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 14.5px;
   font-weight: 700;
   color: var(--text);
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .repeat-desc {
   font-size: 12.5px;

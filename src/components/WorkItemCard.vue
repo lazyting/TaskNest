@@ -79,8 +79,11 @@ async function onStatusChange(e: Event) {
   <div class="card wi-card" :class="[`prio-${item.priority}`, { closed }]">
     <div class="wi-main">
       <div class="wi-title-row">
-        <SeqBadge :value="seq" />
-        <span class="wi-title" :title="item.title">{{ item.title }}</span>
+        <!-- 序号与标题固定同一行：宽度不足时标题在自身区域内换行 -->
+        <div class="wi-title-main">
+          <SeqBadge :value="seq" />
+          <span class="wi-title" :title="item.title">{{ item.title }}</span>
+        </div>
         <span class="tag" :class="`tone-${priorityTone(item.priority)}`">{{ priorityLabel(item.priority) }}</span>
         <span class="tag" :class="`tone-${statusTone(kind, item.status)}`">{{ statusLabel(kind, item.status) }}</span>
       </div>
@@ -163,16 +166,27 @@ async function onStatusChange(e: Event) {
 }
 .wi-title-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 6px;
 }
+.wi-title-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
 .wi-title {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 14.5px;
   font-weight: 600;
   color: var(--text);
   line-height: 1.4;
   word-break: break-word;
+  overflow-wrap: anywhere;
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;

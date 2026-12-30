@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { api } from '@/api'
-import type { Occurrence, Subtask } from '@/types/task'
+import type { Occurrence } from '@/types/task'
 import { STATUS_CANCELLED, STATUS_DONE, STATUS_TODO, TASK_TYPE_NORMAL, TASK_TYPE_REPEAT } from '@/types/task'
 import { useTaskStore } from '@/stores/taskStore'
 import { useSettingsStore } from '@/stores/settingsStore'
 import { describeOverdue } from '@/utils/overdue'
 import { formatDateTimeCN, formatMonthDay, repeatTypeLabel, todayStr } from '@/utils/format'
 import { formatReminderLabel } from '@/utils/reminder'
-import { toast, toastError } from '@/utils/toast'
+import { toastError } from '@/utils/toast'
 import AppIcon from './AppIcon.vue'
 import SeqBadge from './SeqBadge.vue'
 import ReopenDialog from './ReopenDialog.vue'
+import TaskDetailDrawer from './TaskDetailDrawer.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -35,9 +36,9 @@ const emit = defineEmits<{
 const store = useTaskStore()
 const settings = useSettingsStore()
 const busy = ref(false)
-const busySubtaskId = ref<number | null>(null)
 const startBusy = ref(false)
 const reopenOpen = ref(false)
+const detailOpen = ref(false)
 
 const occ = computed(() => props.occurrence)
 const isDone = computed(() => occ.value.status === STATUS_DONE)
@@ -125,19 +126,10 @@ async function toggleInProgress() {
   }
 }
 
-/** 勾选 / 取消勾选子项：全部勾选会自动完成父任务，取消勾选会重新打开已完成任务（由后端统一处理） */
-async function toggleSubtask(sub: Subtask) {
-  if (locked.value || busySubtaskId.value !== null || !props.showActions) return
-  busySubtaskId.value = sub.id
-  try {
-    const res = await api.updateSubtask({ id: sub.id, isDone: !sub.isDone })
-    if (res.completedParent) toast('子项全部完成，任务已自动标记完成', 'success')
-    else if (res.reopenedParent) toast('已重新打开任务', 'info')
-  } catch (e) {
-    toastError(e, '更新子项失败')
-  } finally {
-    busySubtaskId.value = null
-  }
+/** 打开右侧任务详情抽屉（查看与勾选 / 添加子项）；悬浮组件紧凑模式不提供 */
+function openDetail() {
+  if (props.compact) return
+  detailOpen.value = true
 }
 </script>
 
@@ -168,8 +160,18 @@ async function toggleSubtask(sub: Subtask) {
 
     <div class="task-body">
       <div class="task-title-row">
-        <SeqBadge :value="seq" />
-        <span class="task-title" :title="occ.title">{{ occ.title }}</span>
+        <!-- 序号与标题固定同一行：宽度不足时标题在自身区域内换行，不把序号挤到上一行 -->
+        <div class="task-title-main">
+          <SeqBadge :value="seq" />
+          <button
+            v-if="!compact"
+            class="task-title task-title-btn"
+            type="button"
+            :title="occ.title"
+            @click="openDetail"
+          >{{ occ.title }}</button>
+          <span v-else class="task-title" :title="occ.title">{{ occ.title }}</span>
+        </div>
         <span
           v-if="inProgress"
           class="tag tone-accent progress-tag"
@@ -180,7 +182,16 @@ async function toggleSubtask(sub: Subtask) {
         </span>
       </div>
 
-      <div v-if="showProgress" class="task-progress">
+      <button
+        v-if="showProgress"
+        class="task-progress"
+        :class="{ 'task-progress-btn': !compact }"
+        type="button"
+        :disabled="compact"
+        :title="!compact ? '查看任务详情与子项' : `已完成 ${subtaskDone} / ${subtasks.length} 个子项`"
+        :aria-label="!compact ? `查看任务详情与子项（已完成 ${subtaskDone} / ${subtasks.length}）` : undefined"
+        @click="openDetail"
+      >
         <span
           class="task-progress-track"
           role="progressbar"
@@ -188,37 +199,12 @@ async function toggleSubtask(sub: Subtask) {
           aria-valuemin="0"
           :aria-valuemax="subtasks.length"
           :aria-valuetext="`已完成 ${subtaskDone} / ${subtasks.length} 个子项`"
-          :title="`已完成 ${subtaskDone} / ${subtasks.length} 个子项`"
         >
           <i class="task-progress-fill" :style="{ width: `${progressPercent}%` }"></i>
         </span>
         <span class="task-progress-text">子项 {{ subtaskDone }}/{{ subtasks.length }}</span>
-      </div>
-
-      <div v-if="!compact && occ.description" class="task-desc">{{ occ.description }}</div>
-
-      <div v-if="!compact && hasSubtasks" class="subtask-list">
-        <div
-          v-for="s in subtasks"
-          :key="s.id"
-          class="subtask-item"
-          :class="{ done: s.isDone, readonly: !showActions }"
-        >
-          <button
-            class="subtask-check"
-            :class="{ checked: s.isDone }"
-            type="button"
-            role="checkbox"
-            :aria-checked="s.isDone"
-            :aria-label="`${s.isDone ? '取消勾选' : '勾选'}子项：${s.title}`"
-            :disabled="locked || busySubtaskId === s.id || !showActions"
-            @click="toggleSubtask(s)"
-          >
-            <AppIcon v-if="s.isDone" name="check" :size="10" />
-          </button>
-          <span class="subtask-title">{{ s.title }}</span>
-        </div>
-      </div>
+        <AppIcon v-if="!compact" name="chevronRight" :size="13" class="task-progress-arrow" />
+      </button>
 
       <div v-if="!compact || showPlanDate || showUndated || repeatText || reminderLabel || showDefaultDueChip || showSubtaskChip" class="task-meta">
         <span v-if="showPlanDate" class="meta-chip">
@@ -239,7 +225,18 @@ async function toggleSubtask(sub: Subtask) {
         <span v-if="!compact && occ.completedAt" class="meta-chip">
           <AppIcon name="today" :size="11" />完成于 {{ formatDateTimeCN(occ.completedAt, true) }}
         </span>
-        <span v-if="showSubtaskChip" class="meta-chip">
+        <button
+          v-if="showSubtaskChip && !compact"
+          class="meta-chip subtask-link"
+          type="button"
+          title="查看任务详情与子项"
+          :aria-label="`查看任务详情与子项（已完成 ${subtaskDone} / ${subtasks.length}）`"
+          @click="openDetail"
+        >
+          <AppIcon name="list" :size="11" />子项 {{ subtaskDone }}/{{ subtasks.length }}
+          <AppIcon name="chevronRight" :size="11" />
+        </button>
+        <span v-else-if="showSubtaskChip" class="meta-chip">
           <AppIcon name="list" :size="11" />子项 {{ subtaskDone }}/{{ subtasks.length }}
         </span>
         <span
@@ -307,6 +304,13 @@ async function toggleSubtask(sub: Subtask) {
     </div>
 
     <ReopenDialog v-if="reopenOpen" :open="reopenOpen" :occurrence="occ" @close="reopenOpen = false" />
+    <TaskDetailDrawer
+      v-if="detailOpen"
+      :open="detailOpen"
+      :occurrence="occ"
+      :readonly="!showActions"
+      @close="detailOpen = false"
+    />
   </div>
 </template>
 
@@ -390,17 +394,29 @@ async function toggleSubtask(sub: Subtask) {
 
 .task-title-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 6px;
 }
+/* 序号 + 标题作为不可拆分的整体：标题过长时在自身宽度内换行，序号保持与首行对齐 */
+.task-title-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
 
 .task-title {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
   line-height: 1.4;
   word-break: break-word;
+  overflow-wrap: anywhere;
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -441,7 +457,42 @@ async function toggleSubtask(sub: Subtask) {
   display: flex;
   align-items: center;
   gap: 8px;
+  align-self: flex-start;
   margin-top: 3px;
+  padding: 2px 4px 2px 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+.task-progress:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.task-progress-btn {
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.task-progress-btn:hover {
+  background: var(--bg-subtle);
+}
+.task-progress-btn:hover .task-progress-text {
+  color: var(--accent);
+}
+.task-progress-btn:hover .task-progress-arrow {
+  opacity: 1;
+  transform: translateX(1px);
+}
+.task-progress-arrow {
+  color: var(--accent);
+  opacity: 0.5;
+  flex-shrink: 0;
+  transition:
+    opacity var(--transition),
+    transform var(--transition);
 }
 .task-progress-track {
   width: 96px;
@@ -470,16 +521,16 @@ async function toggleSubtask(sub: Subtask) {
   white-space: nowrap;
 }
 
-.task-desc {
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  line-height: 1.5;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  word-break: break-word;
+.task-title-btn {
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--transition);
+}
+.task-title-btn:hover {
+  color: var(--accent);
 }
 
 .task-meta {
@@ -493,59 +544,17 @@ async function toggleSubtask(sub: Subtask) {
   color: var(--text-secondary);
 }
 
-.subtask-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-}
-.subtask-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-}
-.subtask-check {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 1px;
-  border-radius: 4px;
-  border: 1.5px solid var(--border-strong);
-  background: var(--bg-card);
-  color: #ffffff;
-  flex-shrink: 0;
-  transition:
-    background var(--transition),
-    border-color var(--transition);
-}
-.subtask-check:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-.subtask-check.checked {
-  border-color: var(--success);
-  background: var(--success);
-}
-.subtask-check:disabled {
-  cursor: default;
-  opacity: 0.8;
-}
-.subtask-title {
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  word-break: break-word;
-}
-.subtask-item.done .subtask-title {
+.subtask-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
   color: var(--text-muted);
-  text-decoration: line-through;
-  text-decoration-color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  cursor: pointer;
+  transition: color var(--transition);
+}
+.subtask-link:hover {
+  color: var(--accent);
 }
 .meta-chip {
   display: inline-flex;
